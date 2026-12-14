@@ -341,9 +341,168 @@ with tab1:
     st.dataframe(df_raw[NUMERIC_COLS].describe().T.round(3), width="stretch")
 
 
-
+# ===========================================================================
+# TAB 2 — DATA VISUALIZATION
+# ===========================================================================
 with tab2:
-    st.info("2. Data Visualization is scheduled for the next development milestone.")
+    st.header("Tab 2: Exploratory Data Visualization")
+    st.markdown(
+        "Below are three visual perspectives (**Scatter Plot**, **Histogram**, and **Box Plot**) "
+        "examining how browsing metrics behave and how they separate purchasing (`True`) from non-purchasing (`False`) sessions."
+    )
+
+    # --- Chart 1: Scatter Plot ---
+    st.subheader("1. Scatter Plot — Relationship Between Two Numeric Variables by Target Class")
+    sc_ctrl1, sc_ctrl2 = st.columns(2)
+    with sc_ctrl1:
+        x_var = st.selectbox(
+            "X-axis variable (Scatter Plot)",
+            NUMERIC_COLS,
+            index=NUMERIC_COLS.index("ExitRates"),
+            key="scatter_x",
+        )
+    with sc_ctrl2:
+        y_var = st.selectbox(
+            "Y-axis variable (Scatter Plot)",
+            NUMERIC_COLS,
+            index=NUMERIC_COLS.index("PageValues"),
+            key="scatter_y",
+        )
+
+    c1_plot, c1_text = st.columns([2, 1])
+    with c1_plot:
+        fig, ax = plt.subplots(figsize=(7.5, 4.5))
+        sns.scatterplot(
+            data=df_raw,
+            x=x_var,
+            y=y_var,
+            hue=TARGET_COL,
+            palette={False: "#4C78A8", True: "#F58518"},
+            alpha=0.55,
+            s=30,
+            ax=ax,
+        )
+        ax.set_title(f"{y_var} vs. {x_var} Coloured by Revenue")
+        ax.set_xlabel(x_var)
+        ax.set_ylabel(y_var)
+        ax.grid(True, linestyle="--", alpha=0.3)
+        st.pyplot(fig)
+        plt.close(fig)
+
+    with c1_text:
+        st.markdown("#### Interpretation")
+        if x_var == "ExitRates" and y_var == "PageValues":
+            st.write(
+                "This scatter plot compares each session's average **ExitRates** against its **PageValues**, "
+                "coloured by whether a purchase occurred (`Revenue`). Sessions that generate revenue (`True`, orange) "
+                "cluster strongly at **higher PageValues (> 0)** and **lower ExitRates (< 0.05)**, whereas sessions with "
+                "`PageValues = 0` or high exit rates almost exclusively result in no purchase. For classification, this "
+                "clear separation indicates that `PageValues` and `ExitRates` jointly carry strong predictive signal."
+            )
+        else:
+            corr_val = df_raw[[x_var, y_var]].corr().iloc[0, 1]
+            st.write(
+                f"This scatter plot displays **{y_var}** against **{x_var}** across all {len(df_raw):,} sessions, "
+                f"coloured by `Revenue` (Pearson correlation *r* = **{corr_val:.3f}**). "
+                "Notice where the orange (`Revenue = True`) points concentrate compared to the blue (`Revenue = False`) points: "
+                "regions where the two colours separate cleanly indicate strong discriminative power for our classifier, "
+                "while heavy overlap suggests that additional features are needed to separate buyers from non-buyers."
+            )
+
+    st.markdown("---")
+
+    # --- Chart 2: Histogram ---
+    st.subheader("2. Histogram — Distribution of a Numeric Variable")
+    h_ctrl1, h_ctrl2 = st.columns([2, 1])
+    with h_ctrl1:
+        hist_var = st.selectbox(
+            "Numeric variable (Histogram)",
+            NUMERIC_COLS,
+            index=NUMERIC_COLS.index("ProductRelated_Duration"),
+            key="hist_var",
+        )
+    with h_ctrl2:
+        n_bins = st.slider("Number of bins", min_value=10, max_value=60, value=30, key="hist_bins")
+
+    c2_plot, c2_text = st.columns([2, 1])
+    with c2_plot:
+        fig, ax = plt.subplots(figsize=(7.5, 4.3))
+        sns.histplot(
+            data=df_raw,
+            x=hist_var,
+            bins=n_bins,
+            kde=True,
+            color="#4C78A8",
+            ax=ax,
+        )
+        ax.set_title(f"Distribution of {hist_var}")
+        ax.set_xlabel(hist_var)
+        ax.set_ylabel("Session Frequency")
+        ax.grid(axis="y", linestyle="--", alpha=0.3)
+        st.pyplot(fig)
+        plt.close(fig)
+
+    with c2_text:
+        skew_val = df_raw[hist_var].skew()
+        med_val = df_raw[hist_var].median()
+        mean_val = df_raw[hist_var].mean()
+        st.markdown("#### Interpretation")
+        st.write(
+            f"This histogram shows the frequency distribution and density curve (KDE) of **{hist_var}**. "
+            f"The distribution is strongly **right-skewed** (skewness = **{skew_val:.2f}**), with a mean of "
+            f"**{mean_val:.2f}** pulling well above the median of **{med_val:.2f}** due to a long tail of high-value sessions. "
+            "For classification, severe skewness and extreme values can distort distance-based models (such as kNN), "
+            "which supports using a tree-based model like **Random Forest** that handles skewed distributions naturally."
+        )
+
+    st.markdown("---")
+
+    # --- Chart 3: Box Plot Across Target Classes ---
+    st.subheader("3. Box Plot — Comparing a Numeric Variable Across Target Classes")
+    b_ctrl1, b_ctrl2 = st.columns([2, 1])
+    with b_ctrl1:
+        box_var = st.selectbox(
+            "Numeric variable (Box Plot)",
+            NUMERIC_COLS,
+            index=NUMERIC_COLS.index("ExitRates"),
+            key="box_var",
+        )
+    with b_ctrl2:
+        show_outliers = st.checkbox("Show extreme outliers (fliers)", value=False, key="box_fliers")
+
+    c3_plot, c3_text = st.columns([2, 1])
+    with c3_plot:
+        fig, ax = plt.subplots(figsize=(7.5, 4.3))
+        sns.boxplot(
+            data=df_raw,
+            x=TARGET_COL,
+            y=box_var,
+            hue=TARGET_COL,
+            palette={False: "#4C78A8", True: "#F58518"},
+            showfliers=show_outliers,
+            legend=False,
+            ax=ax,
+        )
+        ax.set_title(f"{box_var} Comparison Across Revenue Classes")
+        ax.set_xlabel("Revenue (Purchase Completed)")
+        ax.set_ylabel(box_var)
+        ax.grid(axis="y", linestyle="--", alpha=0.3)
+        st.pyplot(fig)
+        plt.close(fig)
+
+    with c3_text:
+        med_false = df_raw.loc[~df_raw[TARGET_COL], box_var].median()
+        med_true = df_raw.loc[df_raw[TARGET_COL], box_var].median()
+        st.markdown("#### Interpretation")
+        st.write(
+            f"This box plot compares the five-number summary (minimum, Q1, median, Q3, maximum) of **{box_var}** "
+            f"between non-purchasing (`False`, median = **{med_false:.3f}**) and purchasing (`True`, median = **{med_true:.3f}**) sessions. "
+            "Notice how the two boxes and medians shift relative to each other: when one class's median lies outside or near "
+            "the edge of the other class's interquartile range (IQR), that variable provides meaningful class separation. "
+            "Toggling outliers on also reveals substantial upper-tail outliers typical of web traffic logs."
+        )
+
+
 
 with tab3:
     st.info("3. Data Pre-processing is scheduled for the next development milestone.")
