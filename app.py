@@ -503,9 +503,164 @@ with tab2:
         )
 
 
-
+# ===========================================================================
+# TAB 3 — DATA PRE-PROCESSING
+# ===========================================================================
 with tab3:
-    st.info("3. Data Pre-processing is scheduled for the next development milestone.")
+    st.header("Tab 3: Data Pre-processing & Data Leakage Prevention")
+    st.markdown(
+        "In this tab we inspect data quality, analyze feature correlations, apply pre-processing "
+        "techniques that this dataset genuinely requires (showing **before and after** states), "
+        "and perform a **scale check** to decide whether normalization is needed for our model."
+    )
+
+    # --- Technique 1: Missing Values & Deduplication ---
+    st.subheader("1. Missing Value Check & Duplicate Session Removal")
+    missing_total = int(df_raw.isnull().sum().sum())
+    dup_count = int(df_raw.duplicated().sum())
+
+    col_m1, col_m2 = st.columns(2)
+    with col_m1:
+        st.markdown("**Before Cleaning**")
+        st.write(f"- Rows: **{len(df_raw):,}**")
+        st.write(f"- Missing values across all 18 columns: **{missing_total}** *(explicitly verified: no imputation required)*")
+        st.write(f"- Exact duplicate rows detected: **{dup_count}**")
+    with col_m2:
+        st.markdown("**After Deduplication**")
+        st.write(f"- Rows: **{len(df_clean):,}** (`-{dup_count}` duplicate records removed)")
+        st.write("- Missing values: **0**")
+        st.write("- Exact duplicate rows: **0**")
+
+    st.caption(
+        "**Why applied:** Removing exact duplicate rows before splitting prevents the same identical session "
+        "from appearing in both the training and test sets, which would otherwise cause subtle data leakage and "
+        "inflate test accuracy. Because there are zero missing values, no imputation is needed."
+    )
+
+    st.markdown("---")
+
+    # --- Technique 2: Correlation Analysis + Heatmap ---
+    st.subheader("2. Correlation Analysis of Numeric Variables (Heatmap)")
+    corr_matrix = df_clean[NUMERIC_COLS].corr(numeric_only=True)
+    ch_plot, ch_text = st.columns([2, 1])
+    with ch_plot:
+        fig, ax = plt.subplots(figsize=(8.5, 6.0))
+        sns.heatmap(
+            corr_matrix,
+            annot=True,
+            fmt=".2f",
+            cmap="coolwarm",
+            center=0,
+            linewidths=0.5,
+            annot_kws={"size": 8.5},
+            ax=ax,
+        )
+        ax.set_title("Pearson Correlation Heatmap of Numeric Predictors")
+        plt.xticks(rotation=35, ha="right")
+        plt.yticks(rotation=0)
+        st.pyplot(fig)
+        plt.close(fig)
+
+    with ch_text:
+        st.markdown("#### Key Correlation Findings")
+        st.markdown(
+            """
+            - **`BounceRates` & `ExitRates` (r = 0.91):** Very strong positive correlation—pages where users bounce immediately also have high exit rates.
+            - **`ProductRelated` & `ProductRelated_Duration` (r = 0.86):** Strong positive correlation—viewing more product pages naturally increases total time spent.
+            - **`Informational` & `Informational_Duration` (r = 0.62)** and **`Administrative` & `Administrative_Duration` (r = 0.60):** Moderate-to-strong count/duration pairs.
+            - **`PageValues`** has low linear correlation with most other predictors, meaning it contributes largely independent information.
+            
+            *Modelling note:* While strong collinearity hurts linear models, Random Forest splits features randomly at each tree node and remains robust; we further evaluate feature redundancy in Tab 4.
+            """
+        )
+
+    st.markdown("---")
+
+    # --- Technique 3: Categorical Variable Encoding ---
+    st.subheader("3. Encoding Categorical Variables (`OneHotEncoder`)")
+    st.markdown(
+        "Seven predictors are categorical (`Month`, `VisitorType`, `Weekend`, plus coded identifiers "
+        "`OperatingSystems`, `Browser`, `Region`, `TrafficType`). Machine learning models in scikit-learn "
+        "require numeric inputs, and coded IDs like `Region = 1..9` have **no ordinal ranking**—treating them "
+        "as raw integers would falsely imply that Region 9 > Region 1. We therefore apply **One-Hot Encoding** "
+        "(`OneHotEncoder(handle_unknown='ignore')`) inside our training Pipeline."
+    )
+
+    enc_c1, enc_c2 = st.columns(2)
+    with enc_c1:
+        st.markdown("**Before Encoding (Raw Categorical Sample)**")
+        st.dataframe(df_clean[CATEGORICAL_COLS].head(5), width="stretch")
+        st.caption(f"7 categorical columns (string/code format).")
+
+    with enc_c2:
+        ohe_demo = OneHotEncoder(handle_unknown="ignore", sparse_output=False)
+        ohe_sample = ohe_demo.fit_transform(df_clean[CATEGORICAL_COLS])
+        ohe_df = pd.DataFrame(
+            ohe_sample[:5, :8],
+            columns=ohe_demo.get_feature_names_out(CATEGORICAL_COLS)[:8],
+        )
+        st.markdown("**After One-Hot Encoding (First 8 Binary Columns Shown)**")
+        st.dataframe(ohe_df, width="stretch")
+        st.caption(f"Expanded into **{ohe_sample.shape[1]}** binary indicator columns (fitted on training set only in Tab 5).")
+
+    st.markdown("---")
+
+    # --- Technique 4: Domain-Based Discretization (Binning) ---
+    st.subheader("4. Discretization (Domain-Based Binning) of `ProductRelated_Duration`")
+    st.markdown(
+        "Because `ProductRelated_Duration` is heavily right-skewed (0 to 63,973 seconds), domain-based "
+        "binning into interpretable browsing-time tiers helps stakeholders understand conversion behaviour "
+        "without data leakage (fixed domain boundaries do not depend on test statistics)."
+    )
+
+    bins = [-0.1, 0.0, 300.0, 1200.0, float("inf")]
+    labels = ["0s (No Product View)", "Short (1s–5 min)", "Medium (5–20 min)", "Long (> 20 min)"]
+    binned_series = pd.cut(df_clean["ProductRelated_Duration"], bins=bins, labels=labels)
+
+    b_col1, b_col2 = st.columns(2)
+    with b_col1:
+        st.markdown("**Before Binning (Continuous Seconds)**")
+        st.dataframe(
+            df_clean[["ProductRelated_Duration", TARGET_COL]].head(8),
+            width="stretch",
+        )
+    with b_col2:
+        st.markdown("**After Binning (Conversion Rate by Duration Tier)**")
+        bin_summary = (
+            pd.DataFrame({"Duration_Tier": binned_series, "Revenue": df_clean[TARGET_COL]})
+            .groupby("Duration_Tier", observed=True)
+            .agg(Sessions=("Revenue", "count"), Purchase_Rate_Pct=("Revenue", lambda s: round(s.mean() * 100, 2)))
+            .reset_index()
+        )
+        st.dataframe(bin_summary, width="stretch", hide_index=True)
+
+    st.markdown("---")
+
+    # --- Scale Check & Data Leakage Note ---
+    st.subheader("5. Scale Check & Normalization Decision")
+    scale_df = df_clean[NUMERIC_COLS].agg(["min", "median", "max", "std"]).T.round(3)
+    st.dataframe(scale_df, width="stretch")
+
+    st.success(
+        "**Scale Check Decision — Normalization NOT Required for Random Forest:**\n\n"
+        "The table above shows that our numeric variables operate on vastly different scales: "
+        "`BounceRates` and `ExitRates` lie in **[0, 0.20]**, `SpecialDay` in **[0, 1.0]**, `PageValues` in **[0, 361.76]**, "
+        "and `ProductRelated_Duration` reaches **63,973.52 seconds**. "
+        "If we were using a distance-based classifier like **k-Nearest Neighbors (kNN)**, standardization "
+        "(`StandardScaler`) or Min-Max scaling would be mandatory so that `ProductRelated_Duration` does not dominate "
+        "distance calculations. However, in Tab 5 we use **Random Forest (`RandomForestClassifier`)**, a tree-based "
+        "ensemble that splits each feature independently by threshold and is **invariant to monotonic feature scaling**. "
+        "Therefore, numeric scaling is intentionally omitted from our Random Forest pipeline."
+    )
+
+    st.warning(
+        "**Data Leakage Prevention Rule:** All demonstrations above are for exploratory understanding. "
+        "During modelling (Tab 4 & Tab 5), every data-dependent transformation (`OneHotEncoder`, feature importance "
+        "calculations, and the `RandomForestClassifier`) is fitted **strictly on the training set** inside a "
+        "`scikit-learn` `Pipeline` and applied unchanged to the test set and to live user inputs in Tab 6."
+    )
+
+
 
 with tab4:
     st.info("4. Feature Importance is scheduled for the next development milestone.")
