@@ -661,12 +661,205 @@ with tab3:
     )
 
 
-
+# ===========================================================================
+# TAB 4 — FEATURE IMPORTANCE & SELECTION
+# ===========================================================================
 with tab4:
-    st.info("4. Feature Importance is scheduled for the next development milestone.")
+    st.header("Tab 4: Feature Importance & Selection (Training Set Only)")
+    st.markdown(
+        "To identify which browsing behaviours contribute most to predicting `Revenue`, we evaluate "
+        "feature relevance strictly on the **training set** (9,764 sessions) to avoid any data leakage."
+    )
 
+    # Method 1: Random Forest Feature Importance (aggregated across OHE columns)
+    rf_imp_df = compute_aggregated_rf_importance(full_model)
+
+    # Method 2: Point-Biserial / Pearson Correlation with Target (Numeric features on training set)
+    train_num_corr = (
+        full_model["X_train"][NUMERIC_COLS]
+        .corrwith(full_model["y_train"])
+        .rename("Correlation_with_Revenue")
+        .reset_index()
+        .rename(columns={"index": "Feature"})
+    )
+    train_num_corr["Abs_Correlation"] = train_num_corr["Correlation_with_Revenue"].abs()
+    train_num_corr = train_num_corr.sort_values("Abs_Correlation", ascending=False).reset_index(drop=True)
+    train_num_corr["Rank"] = train_num_corr.index + 1
+
+    st.subheader("1. Random Forest Feature Importance (All 17 Predictors — Training Set)")
+    fi_col1, fi_col2 = st.columns([1.3, 1])
+    with fi_col1:
+        fig, ax = plt.subplots(figsize=(7.5, 5.5))
+        plot_df = rf_imp_df.sort_values("Importance", ascending=True)
+        bar_colors = ["#4C78A8" if t == "Numeric" else "#72B7B2" for t in plot_df["Type"]]
+        ax.barh(plot_df["Feature"], plot_df["Importance"], color=bar_colors)
+        ax.set_title("Random Forest Feature Importance (Training Set Only)")
+        ax.set_xlabel("Aggregated Gini Importance")
+        ax.grid(axis="x", linestyle="--", alpha=0.4)
+        st.pyplot(fig)
+        plt.close(fig)
+
+    with fi_col2:
+        st.dataframe(
+            rf_imp_df.style.format({"Importance": "{:.4f}"}),
+            width="stretch",
+            hide_index=True,
+            height=420,
+        )
+
+    st.subheader("2. Correlation Coefficient Analysis (Numeric Predictors vs. Target — Training Set)")
+    cor_col1, cor_col2 = st.columns([1.3, 1])
+    with cor_col1:
+        fig, ax = plt.subplots(figsize=(7.5, 4.2))
+        c_plot = train_num_corr.sort_values("Correlation_with_Revenue", ascending=True)
+        c_colors = ["#E45756" if v < 0 else "#54A24B" for v in c_plot["Correlation_with_Revenue"]]
+        ax.barh(c_plot["Feature"], c_plot["Correlation_with_Revenue"], color=c_colors)
+        ax.axvline(0, color="black", linewidth=0.8)
+        ax.set_title("Correlation of Numeric Features with Revenue (Training Set)")
+        ax.set_xlabel("Correlation Coefficient (r)")
+        ax.grid(axis="x", linestyle="--", alpha=0.4)
+        st.pyplot(fig)
+        plt.close(fig)
+
+    with cor_col2:
+        st.dataframe(
+            train_num_corr[["Rank", "Feature", "Correlation_with_Revenue", "Abs_Correlation"]].style.format(
+                {"Correlation_with_Revenue": "{:+.4f}", "Abs_Correlation": "{:.4f}"}
+            ),
+            width="stretch",
+            hide_index=True,
+        )
+
+    st.subheader("Interpretation of Feature Rankings")
+    st.markdown(
+        """
+        - **Why these two techniques fit our data:** Random Forest importance handles our mixed numeric and
+          one-hot encoded categorical variables while capturing non-linear interactions; correlation coefficient
+          analysis complements it by showing the **direction** (positive vs. negative) of each numeric predictor's
+          linear relationship with `Revenue`.
+        - **Most important predictors:** Both methods strongly agree that **`PageValues`** is by far the single
+          strongest predictor of purchasing intention (RF importance ≈ **0.35**, correlation *r* ≈ **+0.49**).
+          This aligns directly with our Tab 2 scatter plot, where purchasing sessions concentrated at positive `PageValues`.
+        - **Secondary drivers:** **`ExitRates`** (negative correlation *r* ≈ **−0.21**) and **`ProductRelated_Duration`** /
+          **`ProductRelated`** (positive correlation *r* ≈ **+0.15**) rank next, confirming that engaged shoppers who
+          browse product pages without quickly exiting are much more likely to buy. Among categorical features,
+          **`Month`** (seasonal peaks like November) carries the highest importance.
+        - **Least important predictors:** `SpecialDay`, `Weekend`, and `Informational` contribute very little on their own.
+        """
+    )
+
+    st.markdown("---")
+    st.subheader("Optional Feature Selection Experiment: Full Set vs. Top-k Features")
+    top_k = st.slider("Select number of top features (k) by Random Forest importance:", 3, 17, 8)
+    top_k_features = tuple(rf_imp_df["Feature"].head(top_k).tolist())
+    topk_model = train_random_forest_pipeline(df_clean, selected_features=top_k_features)
+
+    comp_df = pd.DataFrame(
+        {
+            "Feature Set": [f"Full Feature Set (17 features)", f"Selected Top-{top_k} Features"],
+            "Test Accuracy (%)": [
+                round(full_model["accuracy"] * 100, 2),
+                round(topk_model["accuracy"] * 100, 2),
+            ],
+            "Test Error Rate (%)": [
+                round(full_model["error_rate"] * 100, 2),
+                round(topk_model["error_rate"] * 100, 2),
+            ],
+        }
+    )
+    st.dataframe(comp_df, width="stretch", hide_index=True)
+    st.caption(
+        f"**Selected Top-{top_k} features:** {', '.join(top_k_features)}. "
+        "PCA is intentionally not applied because our dataset has only 10 numeric predictors and preserving "
+        "original feature names is essential for business interpretability and the Tab 6 prediction form."
+    )
+
+
+# ===========================================================================
+# TAB 5 — CLASSIFICATION MODEL
+# ===========================================================================
 with tab5:
-    st.info("5. Classification Model is scheduled for the next development milestone.")
+    st.header("Tab 5: Classification Model (Random Forest)")
+
+    mod_main, mod_side = st.columns([2, 1])
+
+    with mod_main:
+        st.subheader("Model Design & Justification")
+        st.markdown(
+            """
+            We built our classifier using **Random Forest (`RandomForestClassifier`)** inside a leakage-free
+            `scikit-learn` `Pipeline`:
+
+            - **Train / Test Split:** Stratified **80% training / 20% test** split (`random_state=42`, `stratify=y`)
+              performed *before* any encoding or fitting so class proportions (~84.5% / ~15.5%) match in both sets.
+            - **Leakage-Free Pre-processing:** `ColumnTransformer` passes numeric features unchanged (per our
+              Tab 3 Scale Check decision) and applies `OneHotEncoder(handle_unknown='ignore')` to the 7 categorical
+              features, fitted strictly on `X_train`.
+            - **Why Random Forest?**
+              1. Works naturally with mixed numeric and one-hot encoded categorical features.
+              2. Captures non-linear interactions (e.g., high `PageValues` combined with low `ExitRates` in peak months).
+              3. Invariant to feature scales and robust to the heavily skewed web-duration outliers observed in Tab 2.
+            """
+        )
+
+        st.subheader("Confusion Matrix (Test Set)")
+        cm = full_model["confusion_matrix"]
+        fig, ax = plt.subplots(figsize=(5.5, 4.2))
+        sns.heatmap(
+            cm,
+            annot=True,
+            fmt="d",
+            cmap="Blues",
+            xticklabels=["Pred: No Purchase", "Pred: Purchase"],
+            yticklabels=["Actual: No Purchase", "Actual: Purchase"],
+            ax=ax,
+        )
+        ax.set_title("Random Forest Confusion Matrix on Unseen Test Set")
+        ax.set_ylabel("True Label")
+        ax.set_xlabel("Predicted Label")
+        st.pyplot(fig)
+        plt.close(fig)
+
+    with mod_side:
+        st.subheader("Test Set Performance")
+        st.metric("Test Accuracy", f"{full_model['accuracy'] * 100:.2f}%")
+        st.metric("Test Error Rate (1 - Accuracy)", f"{full_model['error_rate'] * 100:.2f}%")
+        st.markdown(
+            f"""
+            - **Training samples:** {len(full_model['y_train']):,}  
+            - **Test samples:** {len(full_model['y_test']):,}  
+            - **Trees (`n_estimators`):** 200  
+            - **Random State:** 42
+            """
+        )
+
+        st.subheader("Detailed Class Metrics")
+        rep = full_model["report"]
+        rep_df = pd.DataFrame(
+            {
+                "Class": ["No Purchase (False)", "Purchase (True)"],
+                "Precision": [
+                    round(rep["No Purchase (False)"]["precision"], 3),
+                    round(rep["Purchase (True)"]["precision"], 3),
+                ],
+                "Recall": [
+                    round(rep["No Purchase (False)"]["recall"], 3),
+                    round(rep["Purchase (True)"]["recall"], 3),
+                ],
+                "F1-Score": [
+                    round(rep["No Purchase (False)"]["f1-score"], 3),
+                    round(rep["Purchase (True)"]["f1-score"], 3),
+                ],
+            }
+        )
+        st.dataframe(rep_df, width="stretch", hide_index=True)
+
+        st.info(
+            "The model achieves **~90% test accuracy** (well above the 84.5% majority-class baseline), "
+            "with strong precision on purchasing sessions and very high recall on non-purchasing sessions."
+        )
+
+
 
 with tab6:
     st.info("6. Make a Prediction is scheduled for the next development milestone.")
