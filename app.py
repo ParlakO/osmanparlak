@@ -592,15 +592,15 @@ with tab2:
         s=18,
         ax=ax_a,
     )
-    ax_a.set_title("A. PageValues vs. ExitRates")
+    ax_a.set_title("A. PageValues vs. ExitRates", color="#0F2942", fontweight="bold")
     ax_a.set_xlabel("ExitRates")
     ax_a.set_ylabel("PageValues")
     ax_a.grid(True, linestyle="--", alpha=0.3)
 
     # Panel B: ProductRelated_Duration Histogram with summary box
     prd_vals = df_raw["ProductRelated_Duration"]
-    ax_b.hist(prd_vals, bins=35, color="#3B6EA5", edgecolor="white", linewidth=0.4)
-    ax_b.set_title("B. ProductRelated_Duration")
+    ax_b.hist(prd_vals, bins=35, color="#3B6EA5", edgecolor="white", linewidth=0.5)
+    ax_b.set_title("B. ProductRelated_Duration", color="#0F2942", fontweight="bold")
     ax_b.set_xlabel("Duration (seconds)")
     ax_b.set_ylabel("Sessions")
     ax_b.grid(axis="y", linestyle="--", alpha=0.3)
@@ -625,9 +625,13 @@ with tab2:
         showfliers=False,
         legend=False,
         width=0.45,
+        boxprops=dict(edgecolor="#1E293B", linewidth=1.2),
+        medianprops=dict(color="#0F2942", linewidth=1.8),
+        whiskerprops=dict(color="#1E293B", linewidth=1.1),
+        capprops=dict(color="#1E293B", linewidth=1.1),
         ax=ax_c,
     )
-    ax_c.set_title("C. ExitRates by Revenue")
+    ax_c.set_title("C. ExitRates by Revenue", color="#0F2942", fontweight="bold")
     ax_c.set_xlabel("")
     ax_c.set_xticks([0, 1])
     ax_c.set_xticklabels(["No Purchase\n(False)", "Purchase\n(True)"])
@@ -1069,9 +1073,9 @@ with tab3:
     # --- Technique 2: Correlation Analysis + Heatmap ---
     st.subheader("2. Correlation Analysis of Numeric Variables — Heatmap (Report Figure 3)")
     corr_matrix = df_clean[NUMERIC_COLS].corr(numeric_only=True)
-    ch_plot, ch_text = st.columns([2, 1])
+    ch_plot, ch_text = st.columns([2.2, 1])
     with ch_plot:
-        fig, ax = plt.subplots(figsize=(8.6, 6.2))
+        fig, ax = plt.subplots(figsize=(9.2, 5.8))
         sns.heatmap(
             corr_matrix,
             annot=True,
@@ -1080,13 +1084,21 @@ with tab3:
             vmin=-1,
             vmax=1,
             center=0,
-            linewidths=0.5,
-            annot_kws={"size": 8.5},
+            linewidths=1.0,
+            linecolor="white",
+            cbar_kws={"shrink": 0.82},
+            annot_kws={"size": 8.5, "weight": "bold"},
             ax=ax,
         )
-        ax.set_title(f"Pearson Correlation Matrix of Numeric Predictors (N = {len(df_clean):,})")
+        ax.set_title(
+            f"Pearson Correlation Matrix of Numeric Predictors (N = {len(df_clean):,})",
+            color="#0F2942",
+            fontweight="bold",
+            pad=12,
+        )
         plt.xticks(rotation=35, ha="right")
         plt.yticks(rotation=0)
+        plt.tight_layout()
         st.pyplot(fig)
         plt.close(fig)
 
@@ -1262,7 +1274,7 @@ with tab4:
             fontsize=8.3,
             fontweight="bold" if val == top12_rf["Importance"].max() else "normal",
         )
-    ax_rf.set_title("A. Random Forest Importance (Top 12, Train Set)")
+    ax_rf.set_title("A. Random Forest Importance (Top 12, Train Set)", color="#0F2942", fontweight="bold")
     ax_rf.set_xlabel("Aggregated Gini Importance")
     ax_rf.set_xlim(0, top12_rf["Importance"].max() * 1.18)
     ax_rf.grid(axis="x", linestyle="--", alpha=0.35)
@@ -1292,7 +1304,7 @@ with tab4:
             ha="left" if val >= 0 else "right",
             fontsize=8.3,
         )
-    ax_cor.set_title("B. Correlation with Revenue (Train Set)")
+    ax_cor.set_title("B. Correlation with Revenue (Train Set)", color="#0F2942", fontweight="bold")
     ax_cor.set_xlabel("Pearson / Point-Biserial Correlation (r)")
     ax_cor.set_xlim(
         min(c_plot_ov["Correlation_with_Revenue"].min() * 1.32, -0.25),
