@@ -860,6 +860,114 @@ with tab5:
         )
 
 
-
+# ===========================================================================
+# TAB 6 — MAKE A PREDICTION
+# ===========================================================================
 with tab6:
-    st.info("6. Make a Prediction is scheduled for the next development milestone.")
+    st.header("Tab 6: Make a Live Purchase Prediction")
+    st.markdown(
+        "Enter the characteristics of an online shopping session below and click **Predict Purchasing Intention**. "
+        "Your inputs will pass through the exact same fitted `Pipeline` (encoding + Random Forest) used in Tab 5."
+    )
+
+    pred_form_col, pred_res_col = st.columns([2, 1])
+
+    month_options = sorted(df_clean["Month"].unique().tolist())
+    visitor_options = sorted(df_clean["VisitorType"].unique().tolist())
+    os_options = sorted(df_clean["OperatingSystems"].unique().tolist(), key=lambda x: int(x))
+    browser_options = sorted(df_clean["Browser"].unique().tolist(), key=lambda x: int(x))
+    region_options = sorted(df_clean["Region"].unique().tolist(), key=lambda x: int(x))
+    traffic_options = sorted(df_clean["TrafficType"].unique().tolist(), key=lambda x: int(x))
+
+    with pred_form_col:
+        with st.form("prediction_form"):
+            st.subheader("Session Inputs")
+            f1, f2, f3 = st.columns(3)
+
+            with f1:
+                page_values = st.number_input("PageValues", min_value=0.0, max_value=400.0, value=15.0, step=1.0)
+                exit_rates = st.slider("ExitRates", min_value=0.0, max_value=0.20, value=0.02, step=0.005)
+                bounce_rates = st.slider("BounceRates", min_value=0.0, max_value=0.20, value=0.01, step=0.005)
+                special_day = st.slider("SpecialDay (0–1)", min_value=0.0, max_value=1.0, value=0.0, step=0.2)
+                month = st.selectbox("Month", month_options, index=month_options.index("Nov") if "Nov" in month_options else 0)
+                visitor_type = st.selectbox("VisitorType", visitor_options, index=visitor_options.index("Returning_Visitor"))
+
+            with f2:
+                product_related = st.number_input("ProductRelated (pages)", min_value=0, max_value=750, value=25, step=1)
+                product_duration = st.number_input("ProductRelated_Duration (sec)", min_value=0.0, max_value=65000.0, value=900.0, step=30.0)
+                administrative = st.number_input("Administrative (pages)", min_value=0, max_value=30, value=2, step=1)
+                admin_duration = st.number_input("Administrative_Duration (sec)", min_value=0.0, max_value=3500.0, value=60.0, step=10.0)
+                informational = st.number_input("Informational (pages)", min_value=0, max_value=25, value=0, step=1)
+                info_duration = st.number_input("Informational_Duration (sec)", min_value=0.0, max_value=2600.0, value=0.0, step=10.0)
+
+            with f3:
+                weekend = st.selectbox("Weekend", ["False", "True"], index=0)
+                operating_systems = st.selectbox("OperatingSystems (ID)", os_options, index=os_options.index("2") if "2" in os_options else 0)
+                browser = st.selectbox("Browser (ID)", browser_options, index=browser_options.index("2") if "2" in browser_options else 0)
+                region = st.selectbox("Region (ID)", region_options, index=region_options.index("1") if "1" in region_options else 0)
+                traffic_type = st.selectbox("TrafficType (ID)", traffic_options, index=traffic_options.index("2") if "2" in traffic_options else 0)
+
+            submitted = st.form_submit_button("Predict Purchasing Intention", type="primary", width="stretch")
+
+    with pred_res_col:
+        st.subheader("Model Reliability")
+        r_m1, r_m2 = st.columns(2)
+        r_m1.metric("Test Accuracy", f"{full_model['accuracy'] * 100:.2f}%")
+        r_m2.metric("Error Rate", f"{full_model['error_rate'] * 100:.2f}%")
+        st.caption("Keep these test-set metrics in mind when interpreting the prediction below.")
+        st.markdown("---")
+
+        st.subheader("Prediction Result")
+        if submitted:
+            input_df = pd.DataFrame(
+                [
+                    {
+                        "Administrative": administrative,
+                        "Administrative_Duration": admin_duration,
+                        "Informational": informational,
+                        "Informational_Duration": info_duration,
+                        "ProductRelated": product_related,
+                        "ProductRelated_Duration": product_duration,
+                        "BounceRates": bounce_rates,
+                        "ExitRates": exit_rates,
+                        "PageValues": page_values,
+                        "SpecialDay": special_day,
+                        "Month": str(month),
+                        "VisitorType": str(visitor_type),
+                        "Weekend": str(weekend),
+                        "OperatingSystems": str(operating_systems),
+                        "Browser": str(browser),
+                        "Region": str(region),
+                        "TrafficType": str(traffic_type),
+                    }
+                ]
+            )
+
+            pred_class = int(full_model["pipeline"].predict(input_df)[0])
+            pred_proba = full_model["pipeline"].predict_proba(input_df)[0]
+            prob_no = float(pred_proba[0]) * 100
+            prob_yes = float(pred_proba[1]) * 100
+
+            if pred_class == 1:
+                st.success(f"**Predicted Outcome: PURCHASE (`Revenue = True`)**\n\nEstimated probability of purchase: **{prob_yes:.1f}%**")
+            else:
+                st.info(f"**Predicted Outcome: NO PURCHASE (`Revenue = False`)**\n\nEstimated probability of no purchase: **{prob_no:.1f}%**")
+
+            prob_df = pd.DataFrame(
+                {
+                    "Outcome": ["No Purchase (False)", "Purchase (True)"],
+                    "Probability (%)": [prob_no, prob_yes],
+                }
+            )
+            fig, ax = plt.subplots(figsize=(4.5, 2.8))
+            bars = ax.barh(prob_df["Outcome"], prob_df["Probability (%)"], color=["#4C78A8", "#F58518"])
+            ax.set_xlim(0, 105)
+            ax.set_xlabel("Probability (%)")
+            ax.set_title("Class Probabilities")
+            for bar in bars:
+                w = bar.get_width()
+                ax.text(w + 1.5, bar.get_y() + bar.get_height() / 2, f"{w:.1f}%", va="center", fontsize=9)
+            st.pyplot(fig)
+            plt.close(fig)
+        else:
+            st.write("Adjust the session values on the left and click **Predict Purchasing Intention** to see the model's classification and class probabilities.")

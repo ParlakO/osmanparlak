@@ -4,7 +4,8 @@
 **Student Name:** Osman Parlak  
 **Student Number:** 0515240012  
 **GitHub Repository:** https://github.com/ParlakO/pds-streamlit-0515240012  
-**Live Streamlit App:** https://pds-streamlit-0515240012.streamlit.app *(to be verified after Streamlit Community Cloud deployment)*
+**Live Streamlit App:** https://parlako-pds-streamlit-0515240012-app-8mdnu2.streamlit.app  
+**Project Report (PDF):** [Project_Report_Osman_Parlak_0515240012.pdf](Project_Report_Osman_Parlak_0515240012.pdf)
 
 ---
 
@@ -80,4 +81,4 @@ The application is organized into six interactive tabs following the course work
 
 ## 6. AI Use Statement
 
-AI assistance (Google Gemini) was used as a development helper during this project for structuring the Streamlit layout, reviewing scikit-learn `Pipeline` and `ColumnTransformer` syntax to prevent data leakage, and refining markdown explanations. All dataset analyses, pre-processing decisions, feature importance interpretations, and model outputs were executed locally, inspected, and verified against the actual dataset results before submission.
+AI assistance (Google Gemini) was used as a development helper during this project for structuring the Streamlit layout, reviewing scikit-learn `Pipeline` and `ColumnTransformer` syntax to prevent data leakage, and formatting the technical documentation and PDF report. All dataset analyses, pre-processing decisions, feature importance interpretations, and model outputs (Random Forest test accuracy **90.25%**, error rate **9.75%** on 2,441 unseen test sessions) were executed locally, inspected, and verified against the actual dataset results before submission.
