@@ -462,45 +462,27 @@ with tab1:
     st.subheader("Dataset Preview (First 20 Rows)")
     st.dataframe(df_raw.head(20), width="stretch")
 
-    col_left, col_right = st.columns([1.2, 1])
-    with col_left:
-        st.subheader("Columns, Data Types & Variable Roles")
-        schema_df = pd.DataFrame(
-            {
-                "Column": df_raw.columns,
-                "Role": ["Target" if c == TARGET_COL else "Predictor" for c in df_raw.columns],
-                "Logical Type": [
-                    "Target (Binary)"
-                    if c == TARGET_COL
-                    else ("Numeric" if c in NUMERIC_COLS else "Categorical")
-                    for c in df_raw.columns
-                ],
-                "Raw Dtype": [str(df_raw[c].dtype) for c in df_raw.columns],
-                "Description": [FEATURE_DESCRIPTIONS[c] for c in df_raw.columns],
-            }
-        )
-        st.dataframe(schema_df, width="stretch", hide_index=True)
+    st.subheader("Target Class Distribution (`Revenue`)")
+    target_counts = df_raw[TARGET_COL].value_counts()
+    target_pct = df_raw[TARGET_COL].value_counts(normalize=True) * 100
+    dist_df = pd.DataFrame(
+        {
+            "Class": ["No Purchase (False)", "Purchase (True)"],
+            "Session Count": [int(target_counts[False]), int(target_counts[True])],
+            "Percentage (%)": [round(target_pct[False], 2), round(target_pct[True], 2)],
+        }
+    )
 
-    with col_right:
-        st.subheader("Target Class Distribution (`Revenue`)")
-        target_counts = df_raw[TARGET_COL].value_counts()
-        target_pct = df_raw[TARGET_COL].value_counts(normalize=True) * 100
-        dist_df = pd.DataFrame(
-            {
-                "Class": ["No Purchase (False)", "Purchase (True)"],
-                "Session Count": [int(target_counts[False]), int(target_counts[True])],
-                "Percentage (%)": [round(target_pct[False], 2), round(target_pct[True], 2)],
-            }
-        )
-        st.dataframe(dist_df, width="stretch", hide_index=True)
-
-        fig, ax = plt.subplots(figsize=(5.5, 3.6))
+    col_chart, col_info = st.columns([1.3, 1])
+    with col_chart:
+        fig, ax = plt.subplots(figsize=(6.0, 3.6))
         colors = ["#4C78A8", "#F58518"]
-        bars = ax.bar(dist_df["Class"], dist_df["Session Count"], color=colors, width=0.55)
+        bars = ax.bar(dist_df["Class"], dist_df["Session Count"], color=colors, width=0.5)
+        y_offset = max(dist_df["Session Count"]) * 0.025
         for bar, pct in zip(bars, dist_df["Percentage (%)"]):
             ax.text(
                 bar.get_x() + bar.get_width() / 2,
-                bar.get_height() + 200,
+                bar.get_height() + y_offset,
                 f"{int(bar.get_height()):,}\n({pct:.1f}%)",
                 ha="center",
                 va="bottom",
@@ -509,7 +491,7 @@ with tab1:
             )
         ax.set_title("Class Distribution of Target Variable (Revenue)")
         ax.set_ylabel("Number of Sessions")
-        ax.set_ylim(0, max(dist_df["Session Count"]) * 1.18)
+        ax.set_ylim(0, max(dist_df["Session Count"]) * 1.22)
         ax.grid(axis="y", linestyle="--", alpha=0.4)
         st.pyplot(fig)
         plt.close(fig)
@@ -518,6 +500,8 @@ with tab1:
             "justifies stratified splitting and evaluating Precision/Recall alongside Accuracy.)"
         )
 
+    with col_info:
+        st.dataframe(dist_df, width="stretch", hide_index=True)
         st.info(
             f"The dataset is naturally imbalanced (**{no_buy_rate_pct:.1f}% No Purchase** vs. **{buy_rate_pct:.1f}% Purchase**), "
             "which mirrors real-world e-commerce conversion rates. Because of this imbalance, we use a "
