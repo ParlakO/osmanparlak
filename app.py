@@ -1,4 +1,5 @@
 import matplotlib.pyplot as plt
+from matplotlib.patches import Patch
 import numpy as np
 import pandas as pd
 import seaborn as sns
@@ -462,7 +463,29 @@ with tab1:
     st.subheader("Dataset Preview (First 20 Rows)")
     st.dataframe(df_raw.head(20), width="stretch")
 
-    st.subheader("Target Class Distribution (`Revenue`)")
+    st.subheader("Columns, Data Types (`dtypes`) & Variable Roles")
+    schema_rows = []
+    for col in df_raw.columns:
+        if col == TARGET_COL:
+            role = "Target (Categorical)"
+        elif col in NUMERIC_COLS:
+            role = "Predictive (Numeric)"
+        else:
+            role = "Predictive (Categorical)"
+        schema_rows.append(
+            {
+                "Column": col,
+                "Role": role,
+                "Data Type": str(df_raw[col].dtype),
+                "Missing": int(df_raw[col].isnull().sum()),
+                "Unique Values": int(df_raw[col].nunique()),
+                "Description": FEATURE_DESCRIPTIONS.get(col, ""),
+            }
+        )
+    schema_df = pd.DataFrame(schema_rows)
+    st.dataframe(schema_df, width="stretch", hide_index=True)
+
+    st.subheader("Target Class Distribution (`Revenue`) & Monthly Conversion Surge (Report Figure 1)")
     target_counts = df_raw[TARGET_COL].value_counts()
     target_pct = df_raw[TARGET_COL].value_counts(normalize=True) * 100
     dist_df = pd.DataFrame(
@@ -473,39 +496,70 @@ with tab1:
         }
     )
 
-    col_chart, col_info = st.columns([1.3, 1])
+    month_order_t1 = ["Feb", "Mar", "May", "June", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    monthly_conv_t1 = (
+        df_raw.groupby("Month", observed=True)[TARGET_COL]
+        .agg(Sessions="count", Purchase_Rate=lambda s: s.mean() * 100)
+        .reindex([m for m in month_order_t1 if m in df_raw["Month"].unique()])
+        .reset_index()
+    )
+
+    col_chart, col_info = st.columns([2.1, 1])
     with col_chart:
-        fig, ax = plt.subplots(figsize=(6.0, 3.6))
-        colors = ["#4C78A8", "#F58518"]
-        bars = ax.bar(dist_df["Class"], dist_df["Session Count"], color=colors, width=0.5)
+        fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11.2, 4.0), gridspec_kw={"width_ratios": [1, 1.45]})
+        # Panel A: Target Class Balance
+        colors = ["#3B6EA5", "#E85D3F"]
+        bars1 = ax1.bar(["No Purchase\n(False)", "Purchase\n(True)"], dist_df["Session Count"], color=colors, width=0.52)
         y_offset = max(dist_df["Session Count"]) * 0.025
-        for bar, pct in zip(bars, dist_df["Percentage (%)"]):
-            ax.text(
+        for bar, pct in zip(bars1, dist_df["Percentage (%)"]):
+            ax1.text(
                 bar.get_x() + bar.get_width() / 2,
                 bar.get_height() + y_offset,
                 f"{int(bar.get_height()):,}\n({pct:.1f}%)",
                 ha="center",
                 va="bottom",
-                fontsize=9.5,
+                fontsize=9.0,
                 fontweight="bold",
             )
-        ax.set_title("Class Distribution of Target Variable (Revenue)")
-        ax.set_ylabel("Number of Sessions")
-        ax.set_ylim(0, max(dist_df["Session Count"]) * 1.22)
-        ax.grid(axis="y", linestyle="--", alpha=0.4)
+        ax1.set_title(f"A. Target Class Balance (N = {n_total_sessions:,})")
+        ax1.set_ylabel("Sessions")
+        ax1.set_ylim(0, max(dist_df["Session Count"]) * 1.24)
+        ax1.grid(axis="y", linestyle="--", alpha=0.35)
+
+        # Panel B: Monthly Conversion Rate
+        bar_cols_t1 = ["#E85D3F" if m == "Nov" else "#3B6EA5" for m in monthly_conv_t1["Month"]]
+        bars2 = ax2.bar(monthly_conv_t1["Month"], monthly_conv_t1["Purchase_Rate"], color=bar_cols_t1, width=0.62)
+        for bar in bars2:
+            h = bar.get_height()
+            ax2.text(
+                bar.get_x() + bar.get_width() / 2,
+                h + 0.5,
+                f"{h:.1f}%",
+                ha="center",
+                va="bottom",
+                fontsize=8.3,
+                fontweight="bold",
+            )
+        ax2.set_title("B. Monthly Conversion Rate — Black Friday Surge in Nov")
+        ax2.set_ylabel("Purchase Rate (%)")
+        ax2.set_ylim(0, monthly_conv_t1["Purchase_Rate"].max() * 1.22)
+        ax2.grid(axis="y", linestyle="--", alpha=0.35)
+
+        plt.tight_layout()
         st.pyplot(fig)
         plt.close(fig)
         st.caption(
-            f"(Purpose: To visualize natural e-commerce class imbalance—{no_buy_rate_pct:.1f}% non-buyers vs. {buy_rate_pct:.1f}% buyers—which "
-            "justifies stratified splitting and evaluating Precision/Recall alongside Accuracy.)"
+            f"(Purpose: To visualize natural e-commerce class imbalance—{no_buy_rate_pct:.1f}% non-buyers vs. {buy_rate_pct:.1f}% buyers—and "
+            f"identify peak seasonal demand in November at {nov_rate_pct:.1f}% vs. February at {feb_rate_pct:.1f}%.)"
         )
 
     with col_info:
         st.dataframe(dist_df, width="stretch", hide_index=True)
         st.info(
             f"The dataset is naturally imbalanced (**{no_buy_rate_pct:.1f}% No Purchase** vs. **{buy_rate_pct:.1f}% Purchase**), "
-            "which mirrors real-world e-commerce conversion rates. Because of this imbalance, we use a "
-            "**stratified** train/test split in Tab 5 and inspect precision/recall alongside overall accuracy."
+            "which mirrors real-world e-commerce conversion rates. Conversion surges to "
+            f"**{nov_rate_pct:.1f}% in November** (~{nov_feb_ratio:.0f}× higher than February). "
+            "Because of class imbalance, we use a **stratified** train/test split in Tab 5 and inspect precision/recall alongside overall accuracy."
         )
 
     st.subheader("Summary Statistics of Numeric Features (`describe()`)")
@@ -518,10 +572,96 @@ with tab1:
 with tab2:
     st.header("Tab 2: Exploratory Data Visualization")
     st.markdown(
-        "Below are seven visual perspectives (**Scatter Plot**, **Histogram**, **Box Plot**, **Monthly Seasonality**, "
-        "**2×2 Multi-Feature Box Plot Panel**, **Violin Plot**, and **Categorical Conversion Rate**) examining how "
-        "browsing metrics behave and separate purchasing (`True`) from non-purchasing (`False`) sessions."
+        "Below is the **3-panel report overview** highlighting the strongest visual clues separating buyers from "
+        "non-buyers, followed by seven interactive visual perspectives (**Scatter Plot**, **Histogram**, **Box Plot**, "
+        "**Monthly Seasonality**, **2×2 Multi-Feature Box Plot Panel**, **Violin Plot**, and **Categorical Conversion Rate**)."
     )
+
+    # --- Report Figure 2: 3-Panel Summary Overview ---
+    st.subheader("Overview — Three Strongest Visual Clues Separating Buyers from Non-Buyers (Report Figure 2)")
+    fig, (ax_a, ax_b, ax_c) = plt.subplots(1, 3, figsize=(13.5, 4.0))
+
+    # Panel A: PageValues vs. ExitRates
+    sns.scatterplot(
+        data=df_raw,
+        x="ExitRates",
+        y="PageValues",
+        hue=TARGET_COL,
+        palette={False: "#3B6EA5", True: "#E85D3F"},
+        alpha=0.50,
+        s=18,
+        ax=ax_a,
+    )
+    ax_a.set_title("A. PageValues vs. ExitRates")
+    ax_a.set_xlabel("ExitRates")
+    ax_a.set_ylabel("PageValues")
+    ax_a.grid(True, linestyle="--", alpha=0.3)
+
+    # Panel B: ProductRelated_Duration Histogram with summary box
+    prd_vals = df_raw["ProductRelated_Duration"]
+    ax_b.hist(prd_vals, bins=35, color="#3B6EA5", edgecolor="white", linewidth=0.4)
+    ax_b.set_title("B. ProductRelated_Duration")
+    ax_b.set_xlabel("Duration (seconds)")
+    ax_b.set_ylabel("Sessions")
+    ax_b.grid(axis="y", linestyle="--", alpha=0.3)
+    ax_b.text(
+        0.96,
+        0.93,
+        f"Skewness = {prd_vals.skew():.2f}\nMedian = {prd_vals.median():.1f}s\nMean = {prd_vals.mean():,.1f}s",
+        transform=ax_b.transAxes,
+        ha="right",
+        va="top",
+        fontsize=8.5,
+        bbox=dict(boxstyle="round,pad=0.35", facecolor="#F8FAFC", edgecolor="#CBD5E1"),
+    )
+
+    # Panel C: ExitRates by Revenue Box Plot
+    sns.boxplot(
+        data=df_raw,
+        x=TARGET_COL,
+        y="ExitRates",
+        hue=TARGET_COL,
+        palette={False: "#3B6EA5", True: "#E85D3F"},
+        showfliers=False,
+        legend=False,
+        width=0.45,
+        ax=ax_c,
+    )
+    ax_c.set_title("C. ExitRates by Revenue")
+    ax_c.set_xlabel("")
+    ax_c.set_xticks([0, 1])
+    ax_c.set_xticklabels(["No Purchase\n(False)", "Purchase\n(True)"])
+    ax_c.set_ylabel("ExitRates")
+    ax_c.grid(axis="y", linestyle="--", alpha=0.3)
+
+    plt.tight_layout()
+    st.pyplot(fig)
+    plt.close(fig)
+    st.caption(
+        "(Purpose: Summarizes the three strongest visual signals in one view—high PageValues among buyers, extreme "
+        "right-skewness in browsing duration, and a nearly 2× lower exit rate for purchasing sessions.)"
+    )
+
+    ov_c1, ov_c2, ov_c3 = st.columns(3)
+    with ov_c1:
+        st.info(
+            "**A. High Page Value = Buyer**\n\n"
+            "Buyers cluster where `PageValues > 0` and `ExitRates < 0.05`. Visits with zero page value almost never convert."
+        )
+    with ov_c2:
+        st.info(
+            "**B. Long-Tail Browsing**\n\n"
+            f"Most visits last ~{prd_vals.median() / 60:.0f} minutes (median {prd_vals.median():.1f}s), but a small group "
+            f"browses much longer (skewness = {prd_vals.skew():.2f}) — making tree-based models ideal over distance models."
+        )
+    with ov_c3:
+        st.info(
+            "**C. Nearly 2× Exit Gap**\n\n"
+            f"Non-buyers show a median exit rate of **{exit_med_false:.3f}** vs. **{exit_med_true:.3f}** for buyers, "
+            "pointing directly to UX drop-off pages."
+        )
+
+    st.markdown("---")
 
     # --- Chart 1: Scatter Plot ---
     st.subheader("1. Scatter Plot — Relationship Between Two Numeric Variables by Target Class")
@@ -601,6 +741,9 @@ with tab2:
         n_bins = st.slider("Number of bins", min_value=10, max_value=60, value=30, key="hist_bins")
 
     c2_plot, c2_text = st.columns([2, 1])
+    skew_val = df_raw[hist_var].skew()
+    med_val = df_raw[hist_var].median()
+    mean_val = df_raw[hist_var].mean()
     with c2_plot:
         fig, ax = plt.subplots(figsize=(7.5, 4.3))
         sns.histplot(
@@ -608,8 +751,18 @@ with tab2:
             x=hist_var,
             bins=n_bins,
             kde=True,
-            color="#4C78A8",
+            color="#3B6EA5",
             ax=ax,
+        )
+        ax.text(
+            0.97,
+            0.94,
+            f"Skewness = {skew_val:.2f}\nMedian = {med_val:,.2f}\nMean = {mean_val:,.2f}",
+            transform=ax.transAxes,
+            ha="right",
+            va="top",
+            fontsize=8.8,
+            bbox=dict(boxstyle="round,pad=0.35", facecolor="#F8FAFC", edgecolor="#CBD5E1"),
         )
         ax.set_title(f"Distribution of {hist_var}")
         ax.set_xlabel(hist_var)
@@ -623,9 +776,6 @@ with tab2:
         )
 
     with c2_text:
-        skew_val = df_raw[hist_var].skew()
-        med_val = df_raw[hist_var].median()
-        mean_val = df_raw[hist_var].mean()
         st.markdown("#### Interpretation")
         st.write(
             f"This histogram shows the frequency distribution and density curve (KDE) of **{hist_var}**. "
@@ -730,29 +880,46 @@ with tab2:
     st.subheader("5. Multi-Feature Box Plot Panel — Key Behavioural Drivers by Revenue")
     grid_outliers = st.checkbox("Show extreme outliers on 2×2 Box Plot panel", value=False, key="grid_box_fliers")
     key_box_cols = ["PageValues", "ExitRates", "BounceRates", "ProductRelated_Duration"]
-    fig, axes = plt.subplots(2, 2, figsize=(11.0, 6.8))
-    for ax, col_name in zip(axes.flat, key_box_cols):
-        sns.boxplot(
-            data=df_raw,
-            x=TARGET_COL,
-            y=col_name,
-            hue=TARGET_COL,
-            palette={False: "#4C78A8", True: "#F58518"},
-            showfliers=grid_outliers,
-            legend=False,
-            ax=ax,
+    g5_plot, g5_text = st.columns([2.1, 1])
+    with g5_plot:
+        fig, axes = plt.subplots(2, 2, figsize=(10.2, 6.4))
+        for ax, col_name in zip(axes.flat, key_box_cols):
+            sns.boxplot(
+                data=df_raw,
+                x=TARGET_COL,
+                y=col_name,
+                hue=TARGET_COL,
+                palette={False: "#4C78A8", True: "#F58518"},
+                showfliers=grid_outliers,
+                legend=False,
+                ax=ax,
+            )
+            ax.set_title(f"{col_name} by Revenue")
+            ax.set_xlabel("Revenue")
+            ax.set_ylabel(col_name)
+            ax.grid(axis="y", linestyle="--", alpha=0.3)
+        plt.tight_layout()
+        st.pyplot(fig)
+        plt.close(fig)
+        st.caption(
+            "(Purpose: To compare all four top numeric purchase drivers simultaneously across classes—confirming "
+            "higher PageValues & ProductRelated_Duration and lower ExitRates & BounceRates among buyers.)"
         )
-        ax.set_title(f"{col_name} by Revenue")
-        ax.set_xlabel("Revenue")
-        ax.set_ylabel(col_name)
-        ax.grid(axis="y", linestyle="--", alpha=0.3)
-    plt.tight_layout()
-    st.pyplot(fig)
-    plt.close(fig)
-    st.caption(
-        "(Purpose: To compare all four top numeric purchase drivers simultaneously across classes—confirming "
-        "higher PageValues & ProductRelated_Duration and lower ExitRates & BounceRates among buyers.)"
-    )
+
+    with g5_text:
+        pv_med_t = df_raw.loc[df_raw[TARGET_COL], "PageValues"].median()
+        pv_med_f = df_raw.loc[~df_raw[TARGET_COL], "PageValues"].median()
+        prd_med_t = df_raw.loc[df_raw[TARGET_COL], "ProductRelated_Duration"].median()
+        prd_med_f = df_raw.loc[~df_raw[TARGET_COL], "ProductRelated_Duration"].median()
+        st.markdown("#### Interpretation")
+        st.write(
+            "This 2×2 panel contrasts our four strongest numeric behavioural indicators side by side across "
+            "`Revenue = False` (blue) and `Revenue = True` (orange). Purchasing sessions exhibit dramatically higher "
+            f"`PageValues` (median **{pv_med_t:.2f}** vs. **{pv_med_f:.2f}**) and longer `ProductRelated_Duration` "
+            f"(median **{prd_med_t:.0f}s** vs. **{prd_med_f:.0f}s**), while maintaining substantially lower `ExitRates` "
+            "and `BounceRates`. Together, these opposing directional shifts give our classifier clear multi-feature "
+            "decision boundaries between engaged buyers and casual visitors."
+        )
 
     st.markdown("---")
 
@@ -845,6 +1012,16 @@ with tab2:
             "high-converting visitor segments or channels.)"
         )
     with cc2:
+        top_cat = cat_summary.iloc[0]
+        low_cat = cat_summary.iloc[-1]
+        st.markdown("#### Interpretation")
+        st.write(
+            f"This bar chart compares purchase conversion rates across all categories of **{cat_var}**. "
+            f"The highest-converting segment is **`{top_cat[cat_var]}`** at **{top_cat['Conversion_Rate']:.1f}%** "
+            f"({int(top_cat['Sessions']):,} sessions), compared with **`{low_cat[cat_var]}`** at **{low_cat['Conversion_Rate']:.1f}%**. "
+            "Large gaps between categories confirm that one-hot encoding this attribute adds useful contextual signal "
+            "for separating buyers from non-buyers."
+        )
         st.markdown("#### Category Breakdown Table")
         cat_disp = cat_summary.copy()
         cat_disp["Conversion_Rate"] = cat_disp["Conversion_Rate"].round(2)
@@ -890,22 +1067,24 @@ with tab3:
     st.markdown("---")
 
     # --- Technique 2: Correlation Analysis + Heatmap ---
-    st.subheader("2. Correlation Analysis of Numeric Variables (Heatmap)")
+    st.subheader("2. Correlation Analysis of Numeric Variables — Heatmap (Report Figure 3)")
     corr_matrix = df_clean[NUMERIC_COLS].corr(numeric_only=True)
     ch_plot, ch_text = st.columns([2, 1])
     with ch_plot:
-        fig, ax = plt.subplots(figsize=(8.5, 6.0))
+        fig, ax = plt.subplots(figsize=(8.6, 6.2))
         sns.heatmap(
             corr_matrix,
             annot=True,
             fmt=".2f",
-            cmap="coolwarm",
+            cmap="RdBu_r",
+            vmin=-1,
+            vmax=1,
             center=0,
             linewidths=0.5,
             annot_kws={"size": 8.5},
             ax=ax,
         )
-        ax.set_title("Pearson Correlation Heatmap of Numeric Predictors")
+        ax.set_title(f"Pearson Correlation Matrix of Numeric Predictors (N = {len(df_clean):,})")
         plt.xticks(rotation=35, ha="right")
         plt.yticks(rotation=0)
         st.pyplot(fig)
@@ -988,6 +1167,28 @@ with tab3:
         )
         st.dataframe(bin_summary, width="stretch", hide_index=True)
 
+    fig, ax = plt.subplots(figsize=(8.2, 3.2))
+    tier_colors = ["#94A3B8", "#3B6EA5", "#1F7A8C", "#E85D3F"]
+    bars_bin = ax.bar(bin_summary["Duration_Tier"].astype(str), bin_summary["Purchase_Rate_Pct"], color=tier_colors, width=0.52)
+    for bar, sess in zip(bars_bin, bin_summary["Sessions"]):
+        h = bar.get_height()
+        ax.text(
+            bar.get_x() + bar.get_width() / 2,
+            h + 0.6,
+            f"{h:.2f}%\n(n={int(sess):,})",
+            ha="center",
+            va="bottom",
+            fontsize=8.6,
+            fontweight="bold",
+        )
+    ax.set_title("Purchase Conversion Rate Across ProductRelated_Duration Tiers (19× Lift)")
+    ax.set_ylabel("Purchase Conversion Rate (%)")
+    ax.set_ylim(0, bin_summary["Purchase_Rate_Pct"].max() * 1.28)
+    ax.grid(axis="y", linestyle="--", alpha=0.35)
+    plt.tight_layout()
+    st.pyplot(fig)
+    plt.close(fig)
+
     st.markdown("---")
 
     # --- Scale Check & Data Leakage Note ---
@@ -1040,14 +1241,87 @@ with tab4:
     train_num_corr = train_num_corr.sort_values("Abs_Correlation", ascending=False).reset_index(drop=True)
     train_num_corr["Rank"] = train_num_corr.index + 1
 
+    # --- Report Figure 4: Side-by-Side Feature Importance & Correlation Panel ---
+    st.subheader("Overview — Key Purchase Drivers Side by Side (Report Figure 4 — Training Set Only)")
+    fig, (ax_rf, ax_cor) = plt.subplots(1, 2, figsize=(13.2, 5.0))
+
+    # Panel A: Top 12 Random Forest Importance (matching Report Figure 4A)
+    top12_rf = rf_imp_df.head(12).sort_values("Importance", ascending=True)
+    rf_cols = [
+        "#E85D3F" if feat == rf_imp_df.iloc[0]["Feature"] else ("#3B6EA5" if t == "Numeric" else "#1F7A8C")
+        for feat, t in zip(top12_rf["Feature"], top12_rf["Type"])
+    ]
+    bars_rf = ax_rf.barh(top12_rf["Feature"], top12_rf["Importance"], color=rf_cols, height=0.68)
+    for bar, val in zip(bars_rf, top12_rf["Importance"]):
+        ax_rf.text(
+            val + 0.006,
+            bar.get_y() + bar.get_height() / 2,
+            f"{val:.3f}",
+            va="center",
+            ha="left",
+            fontsize=8.3,
+            fontweight="bold" if val == top12_rf["Importance"].max() else "normal",
+        )
+    ax_rf.set_title("A. Random Forest Importance (Top 12, Train Set)")
+    ax_rf.set_xlabel("Aggregated Gini Importance")
+    ax_rf.set_xlim(0, top12_rf["Importance"].max() * 1.18)
+    ax_rf.grid(axis="x", linestyle="--", alpha=0.35)
+    ax_rf.legend(
+        handles=[
+            Patch(facecolor="#E85D3F", label="Top Predictor"),
+            Patch(facecolor="#3B6EA5", label="Numeric"),
+            Patch(facecolor="#1F7A8C", label="Categorical"),
+        ],
+        loc="lower right",
+        frameon=True,
+        fontsize=8.2,
+    )
+
+    # Panel B: Correlation with Revenue (matching Report Figure 4B)
+    c_plot_ov = train_num_corr.sort_values("Correlation_with_Revenue", ascending=True)
+    cor_cols_ov = ["#E85D3F" if v < 0 else "#1F7A8C" for v in c_plot_ov["Correlation_with_Revenue"]]
+    bars_cor = ax_cor.barh(c_plot_ov["Feature"], c_plot_ov["Correlation_with_Revenue"], color=cor_cols_ov, height=0.68)
+    ax_cor.axvline(0, color="#1E293B", linewidth=0.9)
+    for bar, val in zip(bars_cor, c_plot_ov["Correlation_with_Revenue"]):
+        offset = 0.012 if val >= 0 else -0.012
+        ax_cor.text(
+            val + offset,
+            bar.get_y() + bar.get_height() / 2,
+            f"{val:+.2f}",
+            va="center",
+            ha="left" if val >= 0 else "right",
+            fontsize=8.3,
+        )
+    ax_cor.set_title("B. Correlation with Revenue (Train Set)")
+    ax_cor.set_xlabel("Pearson / Point-Biserial Correlation (r)")
+    ax_cor.set_xlim(
+        min(c_plot_ov["Correlation_with_Revenue"].min() * 1.32, -0.25),
+        max(c_plot_ov["Correlation_with_Revenue"].max() * 1.22, 0.55),
+    )
+    ax_cor.grid(axis="x", linestyle="--", alpha=0.35)
+
+    plt.tight_layout()
+    st.pyplot(fig)
+    plt.close(fig)
+    st.caption(
+        "(Purpose: Reveals which visitor signals truly drive sales—combining Random Forest decision weight with "
+        "positive/negative linear direction strictly on the training set.)"
+    )
+
     st.subheader("1. Random Forest Feature Importance (All 17 Predictors — Training Set)")
     fi_col1, fi_col2 = st.columns([1.3, 1])
     with fi_col1:
         fig, ax = plt.subplots(figsize=(7.5, 5.5))
         plot_df = rf_imp_df.sort_values("Importance", ascending=True)
-        bar_colors = ["#4C78A8" if t == "Numeric" else "#72B7B2" for t in plot_df["Type"]]
-        ax.barh(plot_df["Feature"], plot_df["Importance"], color=bar_colors)
-        ax.set_title("Random Forest Feature Importance (Training Set Only)")
+        bar_colors = [
+            "#E85D3F" if f == rf_imp_df.iloc[0]["Feature"] else ("#3B6EA5" if t == "Numeric" else "#1F7A8C")
+            for f, t in zip(plot_df["Feature"], plot_df["Type"])
+        ]
+        bars_all = ax.barh(plot_df["Feature"], plot_df["Importance"], color=bar_colors)
+        for bar, val in zip(bars_all, plot_df["Importance"]):
+            ax.text(val + 0.005, bar.get_y() + bar.get_height() / 2, f"{val:.3f}", va="center", fontsize=8.0)
+        ax.set_xlim(0, plot_df["Importance"].max() * 1.16)
+        ax.set_title("Random Forest Feature Importance — All 17 Predictors (Training Set Only)")
         ax.set_xlabel("Aggregated Gini Importance")
         ax.grid(axis="x", linestyle="--", alpha=0.4)
         st.pyplot(fig)
@@ -1066,9 +1340,23 @@ with tab4:
     with cor_col1:
         fig, ax = plt.subplots(figsize=(7.5, 4.2))
         c_plot = train_num_corr.sort_values("Correlation_with_Revenue", ascending=True)
-        c_colors = ["#E45756" if v < 0 else "#54A24B" for v in c_plot["Correlation_with_Revenue"]]
-        ax.barh(c_plot["Feature"], c_plot["Correlation_with_Revenue"], color=c_colors)
+        c_colors = ["#E85D3F" if v < 0 else "#1F7A8C" for v in c_plot["Correlation_with_Revenue"]]
+        bars_c2 = ax.barh(c_plot["Feature"], c_plot["Correlation_with_Revenue"], color=c_colors)
         ax.axvline(0, color="black", linewidth=0.8)
+        for bar, val in zip(bars_c2, c_plot["Correlation_with_Revenue"]):
+            offset = 0.012 if val >= 0 else -0.012
+            ax.text(
+                val + offset,
+                bar.get_y() + bar.get_height() / 2,
+                f"{val:+.2f}",
+                va="center",
+                ha="left" if val >= 0 else "right",
+                fontsize=8.3,
+            )
+        ax.set_xlim(
+            min(c_plot["Correlation_with_Revenue"].min() * 1.32, -0.25),
+            max(c_plot["Correlation_with_Revenue"].max() * 1.22, 0.55),
+        )
         ax.set_title("Correlation of Numeric Features with Revenue (Training Set)")
         ax.set_xlabel("Correlation Coefficient (r)")
         ax.grid(axis="x", linestyle="--", alpha=0.4)
@@ -1084,18 +1372,24 @@ with tab4:
             hide_index=True,
         )
 
+    pv_rf_imp = float(rf_imp_df.loc[rf_imp_df["Feature"] == "PageValues", "Importance"].iloc[0])
+    pv_cor_val = float(train_num_corr.loc[train_num_corr["Feature"] == "PageValues", "Correlation_with_Revenue"].iloc[0])
+    exit_cor_val = float(train_num_corr.loc[train_num_corr["Feature"] == "ExitRates", "Correlation_with_Revenue"].iloc[0])
+    pr_cor_val = float(train_num_corr.loc[train_num_corr["Feature"] == "ProductRelated", "Correlation_with_Revenue"].iloc[0])
+
     st.subheader("Interpretation of Feature Rankings")
     st.markdown(
-        """
+        f"""
         - **Why these two techniques fit our data:** Random Forest importance handles our mixed numeric and
           one-hot encoded categorical variables while capturing non-linear interactions; correlation coefficient
           analysis complements it by showing the **direction** (positive vs. negative) of each numeric predictor's
           linear relationship with `Revenue`.
         - **Most important predictors:** Both methods strongly agree that **`PageValues`** is by far the single
-          strongest predictor of purchasing intention (RF importance ≈ **0.35**, correlation *r* ≈ **+0.49**).
+          strongest predictor of purchasing intention (RF importance = **{pv_rf_imp:.3f}** / **{pv_rf_imp * 100:.1f}%**,
+          correlation *r* = **{pv_cor_val:+.2f}**).
           This aligns directly with our Tab 2 scatter plot, where purchasing sessions concentrated at positive `PageValues`.
-        - **Secondary drivers:** **`ExitRates`** (negative correlation *r* ≈ **−0.21**) and **`ProductRelated_Duration`** /
-          **`ProductRelated`** (positive correlation *r* ≈ **+0.15**) rank next, confirming that engaged shoppers who
+        - **Secondary drivers:** **`ExitRates`** (negative correlation *r* = **{exit_cor_val:+.2f}**) and **`ProductRelated_Duration`** /
+          **`ProductRelated`** (positive correlation *r* = **{pr_cor_val:+.2f}**) rank next, confirming that engaged shoppers who
           browse product pages without quickly exiting are much more likely to buy. Among categorical features,
           **`Month`** (seasonal peaks like November) carries the highest importance.
         - **Least important predictors:** `SpecialDay`, `Weekend`, and `Informational` contribute very little on their own.
@@ -1149,8 +1443,9 @@ with tab5:
             f"""
             We use a **Random Forest** model — think of it as a committee of **200 decision trees** voting on whether a visitor will buy:
 
-            - **Fair Testing (80/20 Split):** The model learns from **80% of visits ({n_train_sessions:,})** and is tested on the remaining **20% ({n_test_sessions:,})** it has never seen, keeping the exact {no_buy_rate_pct:.1f}% / {buy_rate_pct:.1f}% buyer ratio in both groups.
-            - **Zero Cheating (No Data Leakage):** All preparation steps run strictly inside a `scikit-learn` `Pipeline` fitted only on training visits.
+            - **Fair Testing (80/20 Split):** The model learns from **80% of visits ({n_train_sessions:,})** and is tested on the remaining **20% ({n_test_sessions:,})** it has never seen, keeping the exact {no_buy_rate_pct:.1f}% / {buy_rate_pct:.1f}% buyer ratio in both groups (`random_state=42`, `stratify=y`).
+            - **Zero Cheating (No Data Leakage):** All preparation steps (`OneHotEncoder` + `RandomForestClassifier`) run strictly inside a `scikit-learn` `Pipeline` fitted only on training visits.
+            - **Scale Check Decision (Per Tab 3):** As established in **Tab 3 — Scale Check**, numeric normalization/standardization is intentionally **not applied** because Random Forest splits features via independent thresholds and is scale-invariant (unlike distance-based kNN).
             - **Why It Fits E-Commerce Data:**
               1. Handles both numbers (time spent, page values) and categories (month, visitor type) effortlessly.
               2. Spots real-life combinations (e.g., *high page value + low exit rate + November*).
@@ -1206,11 +1501,18 @@ with tab5:
 
     cm_col1, cm_col2 = st.columns(2)
     with cm_col1:
+        cm_total = cm_thr.sum()
+        cm_annot = np.array(
+            [
+                [f"{cm_thr[i, j]:,}\n({cm_thr[i, j] / cm_total * 100:.1f}%)" for j in range(2)]
+                for i in range(2)
+            ]
+        )
         fig, ax = plt.subplots(figsize=(5.6, 4.1))
         sns.heatmap(
             cm_thr,
-            annot=True,
-            fmt="d",
+            annot=cm_annot,
+            fmt="",
             cmap="Blues",
             linewidths=1.2,
             linecolor="white",
@@ -1218,14 +1520,14 @@ with tab5:
             yticklabels=["Actual: No Purchase", "Actual: Purchase"],
             ax=ax,
         )
-        ax.set_title(f"Exact Session Counts (Threshold = {threshold:.2f})")
-        ax.set_ylabel("What Actually Happened")
-        ax.set_xlabel("What Our Model Predicted")
+        ax.set_title(f"Confusion Matrix — Counts & Share (N = {cm_total:,}, Thr = {threshold:.2f})")
+        ax.set_ylabel("True Label")
+        ax.set_xlabel("Predicted Label")
         plt.yticks(rotation=0)
         st.pyplot(fig)
         plt.close(fig)
         st.caption(
-            f"(Purpose: Shows exactly how many visits were predicted correctly vs. missed across all {n_test_sessions:,} unseen test visits.)"
+            f"(Purpose: Report Figure 5 view — shows exact counts and overall share of correct predictions vs. missed buyers across all {n_test_sessions:,} unseen test visits.)"
         )
 
     with cm_col2:
