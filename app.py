@@ -5,8 +5,19 @@ import seaborn as sns
 import streamlit as st
 from sklearn.compose import ColumnTransformer
 from sklearn.ensemble import RandomForestClassifier
-from sklearn.metrics import accuracy_score, classification_report, confusion_matrix
-from sklearn.model_selection import train_test_split
+from sklearn.metrics import (
+    accuracy_score,
+    auc,
+    average_precision_score,
+    classification_report,
+    confusion_matrix,
+    f1_score,
+    precision_recall_curve,
+    precision_score,
+    recall_score,
+    roc_curve,
+)
+from sklearn.model_selection import StratifiedKFold, cross_validate, train_test_split
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder
 
@@ -189,9 +200,14 @@ def train_random_forest_pipeline(df_clean: pd.DataFrame, selected_features: tupl
 
     pipeline.fit(X_train, y_train)
     y_pred = pipeline.predict(X_test)
+    y_proba = pipeline.predict_proba(X_test)[:, 1]
     acc = accuracy_score(y_test, y_pred)
     err = 1.0 - acc
     cm = confusion_matrix(y_test, y_pred)
+    fpr, tpr, _ = roc_curve(y_test, y_proba)
+    roc_auc = float(auc(fpr, tpr))
+    pr_prec, pr_rec, _ = precision_recall_curve(y_test, y_proba)
+    avg_prec = float(average_precision_score(y_test, y_proba))
     report = classification_report(
         y_test, y_pred, target_names=["No Purchase (False)", "Purchase (True)"], output_dict=True
     )
@@ -203,13 +219,67 @@ def train_random_forest_pipeline(df_clean: pd.DataFrame, selected_features: tupl
         "y_train": y_train,
         "y_test": y_test,
         "y_pred": y_pred,
+        "y_proba": y_proba,
         "accuracy": acc,
         "error_rate": err,
         "confusion_matrix": cm,
+        "fpr": fpr,
+        "tpr": tpr,
+        "roc_auc": roc_auc,
+        "pr_prec": pr_prec,
+        "pr_rec": pr_rec,
+        "avg_prec": avg_prec,
         "report": report,
         "num_feats": num_feats,
         "cat_feats": cat_feats,
     }
+
+
+@st.cache_data
+def run_stratified_cv(df_clean: pd.DataFrame) -> pd.DataFrame:
+    """Run leakage-free 5-fold Stratified Cross-Validation on the full deduplicated dataset."""
+    features = NUMERIC_COLS + CATEGORICAL_COLS
+    X = df_clean[features].copy()
+    y = df_clean[TARGET_COL].astype(int)
+
+    preprocessor = ColumnTransformer(
+        transformers=[
+            ("num", "passthrough", NUMERIC_COLS),
+            ("cat", OneHotEncoder(handle_unknown="ignore", sparse_output=False), CATEGORICAL_COLS),
+        ]
+    )
+    cv_pipe = Pipeline(
+        steps=[
+            ("preprocessor", preprocessor),
+            (
+                "classifier",
+                RandomForestClassifier(
+                    n_estimators=100,
+                    max_depth=None,
+                    min_samples_leaf=2,
+                    random_state=42,
+                    n_jobs=-1,
+                ),
+            ),
+        ]
+    )
+    skf = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
+    scores = cross_validate(
+        cv_pipe,
+        X,
+        y,
+        cv=skf,
+        scoring={"accuracy": "accuracy", "roc_auc": "roc_auc", "f1": "f1"},
+        n_jobs=-1,
+    )
+    return pd.DataFrame(
+        {
+            "Fold": [f"Fold {i}" for i in range(1, 6)],
+            "Accuracy (%)": np.round(scores["test_accuracy"] * 100, 2),
+            "ROC-AUC": np.round(scores["test_roc_auc"], 4),
+            "Purchase F1": np.round(scores["test_f1"], 4),
+        }
+    )
 
 
 def compute_aggregated_rf_importance(model_bundle: dict) -> pd.DataFrame:
@@ -316,6 +386,18 @@ tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs(
 with tab1:
     st.header("Tab 1: Data Overview & Problem Definition")
 
+    st.info(
+        f"**At a Glance — Data Source, Project Purpose & Model Accuracy**\n\n"
+        f"- **Data Source:** Real 1-year e-commerce Google Analytics clickstream records obtained from the "
+        f"[UCI Machine Learning Repository (ID: 468)](https://archive.ics.uci.edu/dataset/468/online+shoppers+purchasing+intention+dataset) "
+        f"(Sakar et al., 2019; CC BY 4.0) — **12,330 unique sessions**, 17 predictors, binary target `Revenue`.\n"
+        f"- **Project Purpose:** Predict in real time whether a visitor browsing session will end in a completed purchase "
+        f"(`Revenue = True`), helping e-commerce, marketing, and UX teams personalize offers and reduce cart abandonment.\n"
+        f"- **Model Accuracy:** Evaluated on **2,441 unseen test sessions** via a leakage-free Random Forest pipeline, "
+        f"achieving **{full_model['accuracy'] * 100:.2f}% Test Accuracy** (**{full_model['error_rate'] * 100:.2f}% Error Rate**, "
+        f"ROC-AUC = **{full_model['roc_auc']:.3f}**) — nearly 6 points above the 84.53% majority-class baseline."
+    )
+
     st.markdown(
         """
         ### Why This Topic Matters Today
@@ -394,6 +476,10 @@ with tab1:
         ax.grid(axis="y", linestyle="--", alpha=0.4)
         st.pyplot(fig)
         plt.close(fig)
+        st.caption(
+            "(Purpose: To visualize natural e-commerce class imbalance—84.5% non-buyers vs. 15.5% buyers—which "
+            "justifies stratified splitting and evaluating Precision/Recall alongside Accuracy.)"
+        )
 
         st.info(
             "The dataset is naturally imbalanced (**84.5% No Purchase** vs. **15.5% Purchase**), "
@@ -411,8 +497,9 @@ with tab1:
 with tab2:
     st.header("Tab 2: Exploratory Data Visualization")
     st.markdown(
-        "Below are three visual perspectives (**Scatter Plot**, **Histogram**, and **Box Plot**) "
-        "examining how browsing metrics behave and how they separate purchasing (`True`) from non-purchasing (`False`) sessions."
+        "Below are seven visual perspectives (**Scatter Plot**, **Histogram**, **Box Plot**, **Monthly Seasonality**, "
+        "**2×2 Multi-Feature Box Plot Panel**, **Violin Plot**, and **Categorical Conversion Rate**) examining how "
+        "browsing metrics behave and separate purchasing (`True`) from non-purchasing (`False`) sessions."
     )
 
     # --- Chart 1: Scatter Plot ---
@@ -452,6 +539,10 @@ with tab2:
         ax.grid(True, linestyle="--", alpha=0.3)
         st.pyplot(fig)
         plt.close(fig)
+        st.caption(
+            f"(Purpose: To inspect the joint relationship between {x_var} and {y_var} and see whether "
+            "purchasing and non-purchasing sessions cluster into separable regions.)"
+        )
 
     with c1_text:
         st.markdown("#### Interpretation")
@@ -505,6 +596,10 @@ with tab2:
         ax.grid(axis="y", linestyle="--", alpha=0.3)
         st.pyplot(fig)
         plt.close(fig)
+        st.caption(
+            f"(Purpose: To examine the distribution shape, skewness, and extreme upper-tail sessions of {hist_var} "
+            "before choosing scaling and classification algorithms.)"
+        )
 
     with c2_text:
         skew_val = df_raw[hist_var].skew()
@@ -553,6 +648,10 @@ with tab2:
         ax.grid(axis="y", linestyle="--", alpha=0.3)
         st.pyplot(fig)
         plt.close(fig)
+        st.caption(
+            f"(Purpose: To compare the median, interquartile range (IQR), and spread of {box_var} between "
+            "non-purchasing and purchasing sessions.)"
+        )
 
     with c3_text:
         med_false = df_raw.loc[~df_raw[TARGET_COL], box_var].median()
@@ -591,6 +690,9 @@ with tab2:
         ax.set_ylim(0, monthly_conv["Purchase_Rate"].max() * 1.18)
         st.pyplot(fig)
         plt.close(fig)
+        st.caption(
+            "(Purpose: To uncover calendar seasonality in e-commerce conversion rates across the 1-year study period.)"
+        )
 
     with c4_text:
         st.markdown("#### Interpretation")
@@ -600,6 +702,132 @@ with tab2:
             "Autumn months (`Sep`, `Oct`, `Nov`) consistently outperform spring (`Mar`, `May`). This strong seasonal "
             "pattern explains why `Month` ranks as the **#1 categorical predictor** in Tab 4."
         )
+
+    st.markdown("---")
+
+    # --- Chart 5: Multi-Feature Box Plot Panel (Top 4 Numeric Drivers) ---
+    st.subheader("5. Multi-Feature Box Plot Panel — Key Behavioural Drivers by Revenue")
+    grid_outliers = st.checkbox("Show extreme outliers on 2×2 Box Plot panel", value=False, key="grid_box_fliers")
+    key_box_cols = ["PageValues", "ExitRates", "BounceRates", "ProductRelated_Duration"]
+    fig, axes = plt.subplots(2, 2, figsize=(11.0, 6.8))
+    for ax, col_name in zip(axes.flat, key_box_cols):
+        sns.boxplot(
+            data=df_raw,
+            x=TARGET_COL,
+            y=col_name,
+            hue=TARGET_COL,
+            palette={False: "#4C78A8", True: "#F58518"},
+            showfliers=grid_outliers,
+            legend=False,
+            ax=ax,
+        )
+        ax.set_title(f"{col_name} by Revenue")
+        ax.set_xlabel("Revenue")
+        ax.set_ylabel(col_name)
+        ax.grid(axis="y", linestyle="--", alpha=0.3)
+    plt.tight_layout()
+    st.pyplot(fig)
+    plt.close(fig)
+    st.caption(
+        "(Purpose: To compare all four top numeric purchase drivers simultaneously across classes—confirming "
+        "higher PageValues & ProductRelated_Duration and lower ExitRates & BounceRates among buyers.)"
+    )
+
+    st.markdown("---")
+
+    # --- Chart 6: Violin Plot Across Target Classes ---
+    st.subheader("6. Violin Plot — Distribution Density & Quartiles by Revenue")
+    v_ctrl1, v_ctrl2 = st.columns([2, 1])
+    with v_ctrl1:
+        violin_var = st.selectbox(
+            "Numeric variable (Violin Plot)",
+            NUMERIC_COLS,
+            index=NUMERIC_COLS.index("ExitRates"),
+            key="violin_var",
+        )
+    with v_ctrl2:
+        clip_p99 = st.checkbox("Trim top 1% tail for clearer density view", value=True, key="violin_clip")
+
+    v_plot_col, v_text_col = st.columns([2, 1])
+    with v_plot_col:
+        v_df = df_raw[[violin_var, TARGET_COL]].copy()
+        if clip_p99:
+            upper_cap = v_df[violin_var].quantile(0.99)
+            v_df = v_df[v_df[violin_var] <= upper_cap]
+        fig, ax = plt.subplots(figsize=(7.5, 4.3))
+        sns.violinplot(
+            data=v_df,
+            x=TARGET_COL,
+            y=violin_var,
+            hue=TARGET_COL,
+            palette={False: "#4C78A8", True: "#F58518"},
+            inner="quartile",
+            cut=0,
+            legend=False,
+            ax=ax,
+        )
+        ax.set_title(f"Violin Plot of {violin_var} Across Revenue Classes")
+        ax.set_xlabel("Revenue (Purchase Completed)")
+        ax.set_ylabel(violin_var)
+        ax.grid(axis="y", linestyle="--", alpha=0.3)
+        st.pyplot(fig)
+        plt.close(fig)
+        st.caption(
+            f"(Purpose: To combine box-plot quartiles with full kernel density curves for {violin_var}, "
+            "revealing multi-modal clusters and concentration differences between buyers and non-buyers.)"
+        )
+
+    with v_text_col:
+        st.markdown("#### Interpretation")
+        q_false = df_raw.loc[~df_raw[TARGET_COL], violin_var].quantile([0.25, 0.50, 0.75])
+        q_true = df_raw.loc[df_raw[TARGET_COL], violin_var].quantile([0.25, 0.50, 0.75])
+        st.write(
+            f"Unlike a standard box plot, the violin plot shows *where* sessions densely pack inside each class. "
+            f"For **{violin_var}**, non-purchasers have IQR **[{q_false[0.25]:.3f}, {q_false[0.75]:.3f}]** "
+            f"(median **{q_false[0.50]:.3f}**), whereas purchasers have IQR **[{q_true[0.25]:.3f}, {q_true[0.75]:.3f}]** "
+            f"(median **{q_true[0.50]:.3f}**). Distinct bulges between the two violins signal strong predictive power."
+        )
+
+    st.markdown("---")
+
+    # --- Chart 7: Categorical Conversion Rate Comparison ---
+    st.subheader("7. Categorical Feature Breakdown — Conversion Rate & Session Volume")
+    cat_var = st.selectbox(
+        "Select categorical feature to inspect:",
+        ["VisitorType", "Weekend", "Month", "TrafficType", "Region", "OperatingSystems", "Browser"],
+        index=0,
+        key="cat_conv_var",
+    )
+    cat_summary = (
+        df_clean.groupby(cat_var)[TARGET_COL]
+        .agg(Sessions="count", Conversion_Rate=lambda s: s.mean() * 100)
+        .reset_index()
+        .sort_values("Conversion_Rate", ascending=False)
+    )
+    cc1, cc2 = st.columns([2, 1])
+    with cc1:
+        fig, ax = plt.subplots(figsize=(7.5, 4.1))
+        bar_c = ["#E85D3F" if i == 0 else "#2B6CB0" for i in range(len(cat_summary))]
+        bars = ax.bar(cat_summary[cat_var].astype(str), cat_summary["Conversion_Rate"], color=bar_c, width=0.6)
+        for bar in bars:
+            h = bar.get_height()
+            ax.text(bar.get_x() + bar.get_width() / 2, h + 0.4, f"{h:.1f}%", ha="center", va="bottom", fontsize=8.3, fontweight="bold")
+        ax.set_title(f"Purchase Conversion Rate (%) by {cat_var}")
+        ax.set_xlabel(cat_var)
+        ax.set_ylabel("Conversion Rate (%)")
+        ax.set_ylim(0, max(cat_summary["Conversion_Rate"].max() * 1.2, 5))
+        plt.xticks(rotation=30, ha="right")
+        st.pyplot(fig)
+        plt.close(fig)
+        st.caption(
+            f"(Purpose: To compare purchase conversion rates across categories of {cat_var} and identify "
+            "high-converting visitor segments or channels.)"
+        )
+    with cc2:
+        st.markdown("#### Category Breakdown Table")
+        cat_disp = cat_summary.copy()
+        cat_disp["Conversion_Rate"] = cat_disp["Conversion_Rate"].round(2)
+        st.dataframe(cat_disp, width="stretch", hide_index=True)
 
 
 # ===========================================================================
@@ -878,12 +1106,12 @@ with tab4:
 # TAB 5 — CLASSIFICATION MODEL
 # ===========================================================================
 with tab5:
-    st.header("Tab 5: Classification Model (Random Forest)")
+    st.header("Tab 5: Classification Model, Confusion Matrix & Statistical Tests")
 
-    mod_main, mod_side = st.columns([2, 1])
+    mod_main, mod_side = st.columns([1.8, 1])
 
     with mod_main:
-        st.subheader("Model Design & Justification")
+        st.subheader("1. Model Design & Justification")
         st.markdown(
             """
             We built our classifier using **Random Forest (`RandomForestClassifier`)** inside a leakage-free
@@ -901,62 +1129,245 @@ with tab5:
             """
         )
 
-        st.subheader("Confusion Matrix (Test Set)")
-        cm = full_model["confusion_matrix"]
-        fig, ax = plt.subplots(figsize=(5.5, 4.2))
+    with mod_side:
+        st.subheader("Test Set Summary (Default 0.50 Threshold)")
+        t_m1, t_m2 = st.columns(2)
+        t_m1.metric("Test Accuracy", f"{full_model['accuracy'] * 100:.2f}%")
+        t_m2.metric("Error Rate", f"{full_model['error_rate'] * 100:.2f}%")
+        t_m3, t_m4 = st.columns(2)
+        t_m3.metric("ROC-AUC", f"{full_model['roc_auc']:.3f}")
+        t_m4.metric("Avg Precision (PR-AUC)", f"{full_model['avg_prec']:.3f}")
+        st.caption(
+            f"Evaluated on **{len(full_model['y_test']):,}** unseen test sessions "
+            f"(trained on **{len(full_model['y_train']):,}** sessions, 200 trees, `random_state=42`)."
+        )
+
+    st.markdown("---")
+
+    # --- Section 2: Interactive Threshold & Dual Confusion Matrix Test ---
+    st.subheader("2. Confusion Matrix Test (Raw Counts & Row-Normalized %) + Interactive Threshold")
+    threshold = st.slider(
+        "Decision Probability Threshold for Predicting Purchase (`Revenue = True`):",
+        min_value=0.10,
+        max_value=0.90,
+        value=0.50,
+        step=0.05,
+        key="model_threshold",
+        help="Default is 0.50. Lowering the threshold catches more buyers (higher Recall) at the cost of more false alarms (lower Precision).",
+    )
+    y_test_arr = full_model["y_test"].values
+    y_proba_arr = full_model["y_proba"]
+    y_pred_thr = (y_proba_arr >= threshold).astype(int)
+
+    cm_thr = confusion_matrix(y_test_arr, y_pred_thr)
+    cm_norm = cm_thr.astype(float) / cm_thr.sum(axis=1, keepdims=True) * 100.0
+    acc_thr = accuracy_score(y_test_arr, y_pred_thr)
+    prec_thr = precision_score(y_test_arr, y_pred_thr, zero_division=0)
+    rec_thr = recall_score(y_test_arr, y_pred_thr, zero_division=0)
+    f1_thr = f1_score(y_test_arr, y_pred_thr, zero_division=0)
+
+    tm1, tm2, tm3, tm4 = st.columns(4)
+    tm1.metric(f"Accuracy @ {threshold:.2f}", f"{acc_thr * 100:.2f}%")
+    tm2.metric(f"Purchase Precision @ {threshold:.2f}", f"{prec_thr:.3f}")
+    tm3.metric(f"Purchase Recall @ {threshold:.2f}", f"{rec_thr:.3f}")
+    tm4.metric(f"Purchase F1 @ {threshold:.2f}", f"{f1_thr:.3f}")
+
+    cm_col1, cm_col2 = st.columns(2)
+    with cm_col1:
+        fig, ax = plt.subplots(figsize=(5.6, 4.1))
         sns.heatmap(
-            cm,
+            cm_thr,
             annot=True,
             fmt="d",
             cmap="Blues",
+            linewidths=1.2,
+            linecolor="white",
             xticklabels=["Pred: No Purchase", "Pred: Purchase"],
             yticklabels=["Actual: No Purchase", "Actual: Purchase"],
             ax=ax,
         )
-        ax.set_title("Random Forest Confusion Matrix on Unseen Test Set")
+        ax.set_title(f"Confusion Matrix — Raw Counts (Threshold = {threshold:.2f})")
         ax.set_ylabel("True Label")
         ax.set_xlabel("Predicted Label")
+        plt.yticks(rotation=0)
         st.pyplot(fig)
         plt.close(fig)
-
-    with mod_side:
-        st.subheader("Test Set Performance")
-        st.metric("Test Accuracy", f"{full_model['accuracy'] * 100:.2f}%")
-        st.metric("Test Error Rate (1 - Accuracy)", f"{full_model['error_rate'] * 100:.2f}%")
-        st.markdown(
-            f"""
-            - **Training samples:** {len(full_model['y_train']):,}  
-            - **Test samples:** {len(full_model['y_test']):,}  
-            - **Trees (`n_estimators`):** 200  
-            - **Random State:** 42
-            """
+        st.caption(
+            "(Purpose: To inspect exact True Negatives, False Positives, False Negatives, and True Positives "
+            "on the 2,441 unseen test sessions.)"
         )
 
-        st.subheader("Detailed Class Metrics")
-        rep = full_model["report"]
-        rep_df = pd.DataFrame(
-            {
-                "Class": ["No Purchase (False)", "Purchase (True)"],
-                "Precision": [
-                    round(rep["No Purchase (False)"]["precision"], 3),
-                    round(rep["Purchase (True)"]["precision"], 3),
-                ],
-                "Recall": [
-                    round(rep["No Purchase (False)"]["recall"], 3),
-                    round(rep["Purchase (True)"]["recall"], 3),
-                ],
-                "F1-Score": [
-                    round(rep["No Purchase (False)"]["f1-score"], 3),
-                    round(rep["Purchase (True)"]["f1-score"], 3),
-                ],
-            }
+    with cm_col2:
+        fig, ax = plt.subplots(figsize=(5.6, 4.1))
+        sns.heatmap(
+            cm_norm,
+            annot=True,
+            fmt=".1f",
+            cmap="Oranges",
+            vmin=0,
+            vmax=100,
+            linewidths=1.2,
+            linecolor="white",
+            xticklabels=["Pred: No Purchase", "Pred: Purchase"],
+            yticklabels=["Actual: No Purchase", "Actual: Purchase"],
+            ax=ax,
         )
-        st.dataframe(rep_df, width="stretch", hide_index=True)
+        ax.set_title(f"Confusion Matrix — Row-Normalized % (Threshold = {threshold:.2f})")
+        ax.set_ylabel("True Label")
+        ax.set_xlabel("Predicted Label")
+        plt.yticks(rotation=0)
+        st.pyplot(fig)
+        plt.close(fig)
+        st.caption(
+            "(Purpose: To view per-class recall percentages directly—accounting for the 84.5% vs. 15.5% "
+            "class imbalance in the test set.)"
+        )
 
-        st.info(
-            "The model achieves **~90% test accuracy** (well above the 84.5% majority-class baseline), "
-            "with strong precision on purchasing sessions and very high recall on non-purchasing sessions."
+    st.subheader("Detailed Class Metrics (Default 0.50 Threshold)")
+    rep = full_model["report"]
+    rep_df = pd.DataFrame(
+        {
+            "Class": ["No Purchase (False)", "Purchase (True)"],
+            "Precision": [
+                round(rep["No Purchase (False)"]["precision"], 3),
+                round(rep["Purchase (True)"]["precision"], 3),
+            ],
+            "Recall": [
+                round(rep["No Purchase (False)"]["recall"], 3),
+                round(rep["Purchase (True)"]["recall"], 3),
+            ],
+            "F1-Score": [
+                round(rep["No Purchase (False)"]["f1-score"], 3),
+                round(rep["Purchase (True)"]["f1-score"], 3),
+            ],
+            "Support": [
+                int(rep["No Purchase (False)"]["support"]),
+                int(rep["Purchase (True)"]["support"]),
+            ],
+        }
+    )
+    st.dataframe(rep_df, width="stretch", hide_index=True)
+
+    st.markdown("---")
+
+    # --- Section 3: ROC Curve & Precision-Recall Curve ---
+    st.subheader("3. Discrimination Tests — ROC Curve & Precision-Recall Curve")
+    curve_c1, curve_c2 = st.columns(2)
+    with curve_c1:
+        fig, ax = plt.subplots(figsize=(5.8, 4.2))
+        ax.plot(
+            full_model["fpr"],
+            full_model["tpr"],
+            color="#E85D3F",
+            linewidth=2.3,
+            label=f"Random Forest (AUC = {full_model['roc_auc']:.3f})",
         )
+        ax.plot([0, 1], [0, 1], linestyle="--", color="#94A3B8", linewidth=1.3, label="Random Baseline (AUC = 0.500)")
+        ax.fill_between(full_model["fpr"], full_model["tpr"], alpha=0.12, color="#E85D3F")
+        ax.set_title("ROC Curve (Unseen Test Set)")
+        ax.set_xlabel("False Positive Rate (1 - Specificity)")
+        ax.set_ylabel("True Positive Rate (Recall)")
+        ax.legend(loc="lower right", frameon=True)
+        ax.grid(True, linestyle="--", alpha=0.3)
+        st.pyplot(fig)
+        plt.close(fig)
+        st.caption(
+            "(Purpose: To measure threshold-independent discrimination between buyers and non-buyers; "
+            "an AUC above 0.90 indicates strong ranking capability across all thresholds.)"
+        )
+
+    with curve_c2:
+        baseline_pr = y_test_arr.mean()
+        fig, ax = plt.subplots(figsize=(5.8, 4.2))
+        ax.plot(
+            full_model["pr_rec"],
+            full_model["pr_prec"],
+            color="#2B6CB0",
+            linewidth=2.3,
+            label=f"Random Forest (AP = {full_model['avg_prec']:.3f})",
+        )
+        ax.axhline(baseline_pr, linestyle="--", color="#94A3B8", linewidth=1.3, label=f"No-Skill Baseline ({baseline_pr:.3f})")
+        ax.fill_between(full_model["pr_rec"], full_model["pr_prec"], alpha=0.12, color="#2B6CB0")
+        ax.set_title("Precision-Recall Curve (Imbalanced Class Focus)")
+        ax.set_xlabel("Recall (Purchase Class)")
+        ax.set_ylabel("Precision (Purchase Class)")
+        ax.set_xlim(0, 1.02)
+        ax.set_ylim(0, 1.05)
+        ax.legend(loc="upper right", frameon=True)
+        ax.grid(True, linestyle="--", alpha=0.3)
+        st.pyplot(fig)
+        plt.close(fig)
+        st.caption(
+            "(Purpose: To evaluate minority-class (Purchase) trade-offs between Precision and Recall, "
+            "which is especially informative under e-commerce class imbalance.)"
+        )
+
+    st.markdown("---")
+
+    # --- Section 4: Predicted Probability Separation & 5-Fold CV Stability Test ---
+    st.subheader("4. Probability Separation & 5-Fold Stratified Cross-Validation Stability Test")
+    diag_c1, diag_c2 = st.columns(2)
+
+    with diag_c1:
+        fig, ax = plt.subplots(figsize=(5.8, 4.1))
+        sns.histplot(
+            y_proba_arr[y_test_arr == 0],
+            bins=25,
+            stat="density",
+            color="#4C78A8",
+            alpha=0.55,
+            kde=True,
+            label="Actual: No Purchase (False)",
+            ax=ax,
+        )
+        sns.histplot(
+            y_proba_arr[y_test_arr == 1],
+            bins=25,
+            stat="density",
+            color="#E85D3F",
+            alpha=0.55,
+            kde=True,
+            label="Actual: Purchase (True)",
+            ax=ax,
+        )
+        ax.axvline(threshold, color="#0F2942", linestyle="--", linewidth=1.5, label=f"Threshold = {threshold:.2f}")
+        ax.set_title("Predicted Purchase Probability by True Class")
+        ax.set_xlabel("Predicted Probability of Purchase")
+        ax.set_ylabel("Density")
+        ax.legend(loc="upper center", frameon=True, fontsize=8.5)
+        ax.grid(axis="y", linestyle="--", alpha=0.3)
+        st.pyplot(fig)
+        plt.close(fig)
+        st.caption(
+            "(Purpose: To verify how cleanly the classifier's predicted probabilities separate real buyers "
+            "from non-buyers around the chosen decision threshold.)"
+        )
+
+    with diag_c2:
+        cv_df = run_stratified_cv(df_clean)
+        mean_acc = cv_df["Accuracy (%)"].mean()
+        std_acc = cv_df["Accuracy (%)"].std()
+        mean_auc = cv_df["ROC-AUC"].mean()
+
+        fig, ax = plt.subplots(figsize=(5.8, 4.1))
+        bars = ax.bar(cv_df["Fold"], cv_df["Accuracy (%)"], color="#1F7A8C", width=0.55)
+        ax.axhline(mean_acc, color="#E85D3F", linestyle="--", linewidth=1.8, label=f"Mean = {mean_acc:.2f}% (±{std_acc:.2f}%)")
+        for bar in bars:
+            h = bar.get_height()
+            ax.text(bar.get_x() + bar.get_width() / 2, h + 0.3, f"{h:.2f}%", ha="center", va="bottom", fontsize=8.8, fontweight="bold")
+        ax.set_ylim(82, 95)
+        ax.set_title("5-Fold Stratified Cross-Validation Accuracy")
+        ax.set_ylabel("Test Fold Accuracy (%)")
+        ax.legend(loc="lower right", frameon=True)
+        ax.grid(axis="y", linestyle="--", alpha=0.3)
+        st.pyplot(fig)
+        plt.close(fig)
+        st.caption(
+            f"(Purpose: To prove model stability across five independent stratified folds — Mean Accuracy = "
+            f"{mean_acc:.2f}% ± {std_acc:.2f}%, Mean ROC-AUC = {mean_auc:.4f} — confirming results are not due to a single lucky split.)"
+        )
+
+    st.dataframe(cv_df, width="stretch", hide_index=True)
 
 
 # ===========================================================================
