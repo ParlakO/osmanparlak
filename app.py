@@ -116,24 +116,24 @@ CATEGORICAL_COLS = [
 ]
 
 FEATURE_DESCRIPTIONS = {
-    "Administrative": "Number of administrative pages visited (e.g., account management).",
-    "Administrative_Duration": "Total time (seconds) spent on administrative pages.",
-    "Informational": "Number of informational pages visited (e.g., about us, contact).",
-    "Informational_Duration": "Total time (seconds) spent on informational pages.",
-    "ProductRelated": "Number of product-related pages visited during the session.",
-    "ProductRelated_Duration": "Total time (seconds) spent on product-related pages.",
-    "BounceRates": "Average bounce rate of pages visited (Google Analytics metric, 0–0.2).",
-    "ExitRates": "Average exit rate of pages visited (Google Analytics metric, 0–0.2).",
-    "PageValues": "Average value of web pages visited before completing a transaction.",
-    "SpecialDay": "Closeness of the session date to a special shopping day (0–1).",
-    "Month": "Month of the year in which the session took place.",
-    "OperatingSystems": "Operating system identifier used by the visitor (categorical code).",
-    "Browser": "Web browser identifier used by the visitor (categorical code).",
-    "Region": "Geographic region identifier of the visitor (categorical code).",
-    "TrafficType": "Traffic source identifier (e.g., direct, banner, search; categorical code).",
-    "VisitorType": "Visitor category: Returning_Visitor, New_Visitor, or Other.",
-    "Weekend": "Boolean flag indicating whether the session occurred on a weekend.",
-    "Revenue": "Target variable: True if the session ended with a purchase, False otherwise.",
+    "Administrative": "Account / checkout / profile pages visited (e.g., My Account, Login, Order History, Cart settings).",
+    "Administrative_Duration": "Total time (seconds) spent on those account / administrative pages.",
+    "Informational": "Store info pages visited (e.g., About Us, Contact, Shipping Policy, FAQ, Return Policy).",
+    "Informational_Duration": "Total time (seconds) spent reading those store information pages.",
+    "ProductRelated": "Product / category pages viewed during the visit (e.g., browsing shoes, specs, prices).",
+    "ProductRelated_Duration": "Total time (seconds) spent browsing product pages.",
+    "BounceRates": "Share of visitors who enter a page and leave immediately without clicking anything else (0–0.20).",
+    "ExitRates": "Share of visits where that page was the last page viewed before leaving the site (0–0.20).",
+    "PageValues": "Average monetary value of pages visited before a purchase (Google Analytics metric — #1 buyer signal).",
+    "SpecialDay": "How close the visit date is to a special shopping holiday like Valentine's or Mother's Day (0 = normal day, 1 = holiday).",
+    "Month": "Month of the year when the visit happened (Feb–Dec).",
+    "OperatingSystems": "Visitor's operating system ID code (e.g., Windows, macOS, iOS, Android — anonymized ID 1–8).",
+    "Browser": "Visitor's web browser ID code (e.g., Chrome, Safari, Firefox — anonymized ID 1–13).",
+    "Region": "Visitor's geographic region ID code (anonymized ID 1–9).",
+    "TrafficType": "How the visitor arrived at the site (e.g., Google search, ad banner, direct link — anonymized ID 1–20).",
+    "VisitorType": "Whether the shopper is a Returning_Visitor, New_Visitor, or Other.",
+    "Weekend": "Whether the visit took place on a Saturday/Sunday (True) or a weekday (False).",
+    "Revenue": "Target outcome: True = visitor completed a purchase, False = left without buying.",
 }
 
 
@@ -403,22 +403,37 @@ tab1, tab2, tab3, tab4, tab5, tab6, tab7 = st.tabs(
 # TAB 1 — DATA OVERVIEW
 # ===========================================================================
 with tab1:
-    st.header("Tab 1: Data Overview & Problem Definition")
+    st.header("Tab 1: Data Overview & Quick Project Summary")
 
-    st.info(
-        f"**At a Glance — Data Source, Data Reduction, Goal & Bottom-Line Result**\n\n"
-        f"- **Where the Data Comes From:** Real 1-year e-commerce Google Analytics records from the "
-        f"[UCI Machine Learning Repository (ID: 468)](https://archive.ics.uci.edu/dataset/468/online+shoppers+purchasing+intention+dataset) "
-        f"(Sakar et al., 2019; open CC BY 4.0 license).\n"
-        f"- **Data Reduction (12,330 → {n_total_sessions:,} Sessions):** After removing 125 exact duplicate records (12,205 unique visits), "
-        f"we took a **stratified random sample of {n_total_sessions:,} sessions** (`random_state=42`). **Reason:** Keeps the interactive "
-        f"cloud dashboard, live visualizations, and 5-fold validation fast and lightweight on shared cloud hardware while preserving the exact "
-        f"real-world buyer ratio (**{no_buy_rate_pct:.1f}% vs. {buy_rate_pct:.1f}%**) and predictive accuracy (~90%).\n"
-        f"- **Our Goal:** Understand *why* {no_buy_rate_pct:.1f}% of visitors leave empty-handed, predict buying intent in real time, "
-        f"and turn those findings into an **actionable e-commerce growth plan** (see **Tab 7**).\n"
-        f"- **Model Accuracy:** On **{n_test_sessions:,} unseen test visits**, our model predicts correctly **{full_model['accuracy'] * 100:.2f}%** of the time "
-        f"(only **{full_model['error_rate'] * 100:.2f}%** error — nearly 6 points better than guessing 'no purchase' every time)."
-    )
+    g_r1c1, g_r1c2 = st.columns(2)
+    with g_r1c1:
+        st.info(
+            "**1. Where the Data Comes From**\n\n"
+            "Real 1-year e-commerce Google Analytics visits from the "
+            "[UCI Machine Learning Repository (ID: 468)](https://archive.ics.uci.edu/dataset/468/online+shoppers+purchasing+intention+dataset) "
+            "by Sakar et al. (2019), published under the open CC BY 4.0 license."
+        )
+    with g_r1c2:
+        st.warning(
+            f"**2. Why We Reduced to {n_total_sessions:,} Rows**\n\n"
+            f"After removing 125 duplicate visits, we took a **{n_total_sessions:,}-visit stratified sample** from 12,330 rows. "
+            f"This keeps the cloud app fast and smooth while preserving the exact buyer ratio (**{no_buy_rate_pct:.1f}% / {buy_rate_pct:.1f}%**) and ~90% accuracy."
+        )
+
+    g_r2c1, g_r2c2 = st.columns(2)
+    with g_r2c1:
+        st.info(
+            f"**3. Project Goal**\n\n"
+            f"Understand *why* {no_buy_rate_pct:.1f}% of visitors leave without buying, predict buying intent live, "
+            f"and turn our data findings into a practical e-commerce **Action Plan (Tab 7)**."
+        )
+    with g_r2c2:
+        st.success(
+            f"**4. Prediction Accuracy**\n\n"
+            f"On **{n_test_sessions:,} unseen test visits**, our Random Forest model predicts correctly "
+            f"**{full_model['accuracy'] * 100:.2f}%** of the time (error: **{full_model['error_rate'] * 100:.2f}%**, "
+            f"buyer precision: **{buyer_prec_pct:.1f}%**) — nearly 6 points above the {no_buy_rate_pct:.1f}% baseline."
+        )
 
     st.markdown(
         """
