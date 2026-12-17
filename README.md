@@ -4,7 +4,7 @@
 **Student Name:** Osman Parlak  
 **Student Number:** 0515240012  
 **GitHub Repository:** https://github.com/ParlakO/pds-streamlit-0515240012  
-**Live Streamlit App:** https://parlako-pds-streamlit-0515240012-app-8mdnu2.streamlit.app  
+**Live Streamlit App:** https://parlako-pds-streamlit-0515240012-app-8mdmz2.streamlit.app/  
 **Project Report (PDF):** [Project_Report_Osman_Parlak_0515240012.pdf](Project_Report_Osman_Parlak_0515240012.pdf)
 
 ---
