@@ -324,6 +324,23 @@ df_raw = load_raw_data(DATA_PATH)
 df_clean = get_cleaned_data(df_raw)
 full_model = train_random_forest_pipeline(df_clean)
 
+# Pre-compute dynamic summary numbers so every tab stays 100% synced with the active CSV
+n_total_sessions = len(df_raw)
+n_clean_sessions = len(df_clean)
+n_train_sessions = len(full_model["y_train"])
+n_test_sessions = len(full_model["y_test"])
+buy_rate_pct = float(df_raw[TARGET_COL].mean() * 100)
+no_buy_rate_pct = 100.0 - buy_rate_pct
+buyer_prec_pct = float(full_model["report"]["Purchase (True)"]["precision"] * 100)
+nov_rate_pct = float(df_raw.loc[df_raw["Month"] == "Nov", TARGET_COL].mean() * 100)
+feb_rate_pct = float(df_raw.loc[df_raw["Month"] == "Feb", TARGET_COL].mean() * 100)
+nov_feb_ratio = nov_rate_pct / max(feb_rate_pct, 0.01)
+exit_med_false = float(df_raw.loc[~df_raw[TARGET_COL], "ExitRates"].median())
+exit_med_true = float(df_raw.loc[df_raw[TARGET_COL], "ExitRates"].median())
+top_rf_df_global = compute_aggregated_rf_importance(full_model)
+top1_feat = str(top_rf_df_global.iloc[0]["Feature"])
+top1_imp_pct = float(top_rf_df_global.iloc[0]["Importance"] * 100)
+
 # ---------------------------------------------------------------------------
 # Sidebar — Project Info & Persistent Model Reliability Metrics
 # ---------------------------------------------------------------------------
@@ -360,11 +377,11 @@ with st.sidebar:
 # Main Header & Tabs
 # ---------------------------------------------------------------------------
 st.markdown(
-    """
+    f"""
     <div class="hero-banner">
         <h1>🛒 Online Shoppers Purchasing Intention Classifier</h1>
-        <p>Turning real e-commerce visitor data into <strong>clear customer insights</strong>,
-        <strong>90.25% accurate purchase predictions</strong>, and a <strong>concrete business action plan</strong>.</p>
+        <p>Turning {n_total_sessions:,} real e-commerce visitor sessions into <strong>clear customer insights</strong>,
+        <strong>{full_model['accuracy'] * 100:.2f}% accurate purchase predictions</strong>, and a <strong>concrete business action plan</strong>.</p>
     </div>
     """,
     unsafe_allow_html=True,
@@ -389,13 +406,17 @@ with tab1:
     st.header("Tab 1: Data Overview & Problem Definition")
 
     st.info(
-        f"**At a Glance — Data Source, Goal & Bottom-Line Result**\n\n"
+        f"**At a Glance — Data Source, Data Reduction, Goal & Bottom-Line Result**\n\n"
         f"- **Where the Data Comes From:** Real 1-year e-commerce Google Analytics records from the "
         f"[UCI Machine Learning Repository (ID: 468)](https://archive.ics.uci.edu/dataset/468/online+shoppers+purchasing+intention+dataset) "
-        f"(Sakar et al., 2019; open CC BY 4.0 license) — **12,330 real visitor sessions**.\n"
-        f"- **Our Goal:** Understand *why* some visitors buy while 84.5% leave empty-handed, predict buying intent in real time, "
+        f"(Sakar et al., 2019; open CC BY 4.0 license).\n"
+        f"- **Data Reduction (12,330 → {n_total_sessions:,} Sessions):** After removing 125 exact duplicate records (12,205 unique visits), "
+        f"we took a **stratified random sample of {n_total_sessions:,} sessions** (`random_state=42`). **Reason:** Keeps the interactive "
+        f"cloud dashboard, live visualizations, and 5-fold validation fast and lightweight on shared cloud hardware while preserving the exact "
+        f"real-world buyer ratio (**{no_buy_rate_pct:.1f}% vs. {buy_rate_pct:.1f}%**) and predictive accuracy (~90%).\n"
+        f"- **Our Goal:** Understand *why* {no_buy_rate_pct:.1f}% of visitors leave empty-handed, predict buying intent in real time, "
         f"and turn those findings into an **actionable e-commerce growth plan** (see **Tab 7**).\n"
-        f"- **Model Accuracy:** On **2,441 unseen test visits**, our model predicts correctly **{full_model['accuracy'] * 100:.2f}%** of the time "
+        f"- **Model Accuracy:** On **{n_test_sessions:,} unseen test visits**, our model predicts correctly **{full_model['accuracy'] * 100:.2f}%** of the time "
         f"(only **{full_model['error_rate'] * 100:.2f}%** error — nearly 6 points better than guessing 'no purchase' every time)."
     )
 
@@ -478,12 +499,12 @@ with tab1:
         st.pyplot(fig)
         plt.close(fig)
         st.caption(
-            "(Purpose: To visualize natural e-commerce class imbalance—84.5% non-buyers vs. 15.5% buyers—which "
+            f"(Purpose: To visualize natural e-commerce class imbalance—{no_buy_rate_pct:.1f}% non-buyers vs. {buy_rate_pct:.1f}% buyers—which "
             "justifies stratified splitting and evaluating Precision/Recall alongside Accuracy.)"
         )
 
         st.info(
-            "The dataset is naturally imbalanced (**84.5% No Purchase** vs. **15.5% Purchase**), "
+            f"The dataset is naturally imbalanced (**{no_buy_rate_pct:.1f}% No Purchase** vs. **{buy_rate_pct:.1f}% Purchase**), "
             "which mirrors real-world e-commerce conversion rates. Because of this imbalance, we use a "
             "**stratified** train/test split in Tab 5 and inspect precision/recall alongside overall accuracy."
         )
@@ -698,10 +719,10 @@ with tab2:
     with c4_text:
         st.markdown("#### Interpretation")
         st.write(
-            "Conversion rates vary dramatically across the calendar year: **November** peaks at **25.4%** "
-            "(driven by Black Friday and pre-holiday shopping), more than **15× higher** than **February (1.6%)**. "
+            f"Conversion rates vary dramatically across the calendar year: **November** peaks at **{nov_rate_pct:.1f}%** "
+            f"(driven by Black Friday and pre-holiday shopping), roughly **{nov_feb_ratio:.0f}× higher** than **February ({feb_rate_pct:.1f}%)**. "
             "Autumn months (`Sep`, `Oct`, `Nov`) consistently outperform spring (`Mar`, `May`). This strong seasonal "
-            "pattern explains why `Month` ranks as the **#1 categorical predictor** in Tab 4."
+            "pattern explains why `Month` is a top categorical predictor in Tab 4."
         )
 
     st.markdown("---")
@@ -842,27 +863,29 @@ with tab3:
         "and perform a **scale check** to decide whether normalization is needed for our model."
     )
 
-    # --- Technique 1: Missing Values & Deduplication ---
-    st.subheader("1. Missing Value Check & Duplicate Session Removal")
+    # --- Technique 1: Data Reduction (Stratified Sampling), Missing Values & Deduplication ---
+    st.subheader("1. Data Reduction (12,330 → 5,000 Stratified Sample), Missing Values & Duplicates")
     missing_total = int(df_raw.isnull().sum().sum())
     dup_count = int(df_raw.duplicated().sum())
 
     col_m1, col_m2 = st.columns(2)
     with col_m1:
-        st.markdown("**Before Cleaning**")
-        st.write(f"- Rows: **{len(df_raw):,}**")
-        st.write(f"- Missing values across all 18 columns: **{missing_total}** *(explicitly verified: no imputation required)*")
-        st.write(f"- Exact duplicate rows detected: **{dup_count}**")
+        st.markdown("**Data Reduction Pipeline**")
+        st.write("- Original UCI #468 raw dataset: **12,330 sessions**")
+        st.write("- Step 1 — Exact duplicates removed: **-125** (**12,205** unique sessions)")
+        st.write(f"- Step 2 — Stratified random sample (`random_state=42`): **{len(df_raw):,} sessions**")
     with col_m2:
-        st.markdown("**After Deduplication**")
-        st.write(f"- Rows: **{len(df_clean):,}** (`-{dup_count}` duplicate records removed)")
-        st.write("- Missing values: **0**")
-        st.write("- Exact duplicate rows: **0**")
+        st.markdown("**Active Sample Quality Audit**")
+        st.write(f"- Active modeling rows: **{len(df_clean):,}** (`-{dup_count}` duplicates in sample)")
+        st.write(f"- Missing values across all 18 columns: **{missing_total}** *(no imputation required)*")
+        st.write(f"- Preserved class balance: **{no_buy_rate_pct:.2f}%** No Purchase / **{buy_rate_pct:.2f}%** Purchase")
 
-    st.caption(
-        "**Why applied:** Removing exact duplicate rows before splitting prevents the same identical session "
-        "from appearing in both the training and test sets, which would otherwise cause subtle data leakage and "
-        "inflate test accuracy. Because there are zero missing values, no imputation is needed."
+    st.info(
+        "**Why We Reduced the Dataset to 5,000 Sessions:** "
+        "Running interactive charts (scatter, violin, box plots, heatmaps), a 200-tree Random Forest, and 5-fold cross-validation "
+        "live on shared cloud resources (Streamlit Community Cloud) is noticeably faster and more memory-efficient on 5,000 sessions (~60% smaller file). "
+        "Because we used **stratified random sampling** after removing exact duplicates, the 5,000-row dataset faithfully preserves the original "
+        "buyer ratio, monthly seasonality, and ~90% test accuracy without introducing bias or data leakage."
     )
 
     st.markdown("---")
@@ -890,12 +913,16 @@ with tab3:
         plt.close(fig)
 
     with ch_text:
+        r_be = corr_matrix.loc["BounceRates", "ExitRates"]
+        r_pr = corr_matrix.loc["ProductRelated", "ProductRelated_Duration"]
+        r_inf = corr_matrix.loc["Informational", "Informational_Duration"]
+        r_adm = corr_matrix.loc["Administrative", "Administrative_Duration"]
         st.markdown("#### Key Correlation Findings")
         st.markdown(
-            """
-            - **`BounceRates` & `ExitRates` (r = 0.91):** Very strong positive correlation—pages where users bounce immediately also have high exit rates.
-            - **`ProductRelated` & `ProductRelated_Duration` (r = 0.86):** Strong positive correlation—viewing more product pages naturally increases total time spent.
-            - **`Informational` & `Informational_Duration` (r = 0.62)** and **`Administrative` & `Administrative_Duration` (r = 0.60):** Moderate-to-strong count/duration pairs.
+            f"""
+            - **`BounceRates` & `ExitRates` (r = {r_be:.2f}):** Very strong positive correlation—pages where users bounce immediately also have high exit rates.
+            - **`ProductRelated` & `ProductRelated_Duration` (r = {r_pr:.2f}):** Strong positive correlation—viewing more product pages naturally increases total time spent.
+            - **`Informational` & `Informational_Duration` (r = {r_inf:.2f})** and **`Administrative` & `Administrative_Duration` (r = {r_adm:.2f}):** Moderate-to-strong count/duration pairs.
             - **`PageValues`** has low linear correlation with most other predictors, meaning it contributes largely independent information.
             
             *Modelling note:* While strong collinearity hurts linear models, Random Forest splits features randomly at each tree node and remains robust; we further evaluate feature redundancy in Tab 4.
@@ -995,8 +1022,8 @@ with tab3:
 with tab4:
     st.header("Tab 4: Feature Importance & Selection (Training Set Only)")
     st.markdown(
-        "To identify which browsing behaviours contribute most to predicting `Revenue`, we evaluate "
-        "feature relevance strictly on the **training set** (9,764 sessions) to avoid any data leakage."
+        f"To identify which browsing behaviours contribute most to predicting `Revenue`, we evaluate "
+        f"feature relevance strictly on the **training set** ({n_train_sessions:,} sessions) to avoid any data leakage."
     )
 
     # Method 1: Random Forest Feature Importance (aggregated across OHE columns)
@@ -1110,9 +1137,9 @@ with tab5:
     st.header("Tab 5: How Accurate Is Our Purchase Prediction Model?")
 
     st.success(
-        f"**Plain-English Summary:** Out of **2,441 real visits** the model had never seen before, it correctly predicted "
+        f"**Plain-English Summary:** Out of **{n_test_sessions:,} real visits** the model had never seen before, it correctly predicted "
         f"whether a purchase would happen **{full_model['accuracy'] * 100:.2f}%** of the time (**{full_model['error_rate'] * 100:.2f}%** error). "
-        f"When the model flags someone as a likely buyer, it is right **76.3%** of the time — reliable enough to trigger targeted marketing actions."
+        f"When the model flags someone as a likely buyer, it is right **{buyer_prec_pct:.1f}%** of the time — reliable enough to trigger targeted marketing actions."
     )
 
     mod_main, mod_side = st.columns([1.8, 1])
@@ -1120,10 +1147,10 @@ with tab5:
     with mod_main:
         st.subheader("1. Why We Chose Random Forest (In Simple Terms)")
         st.markdown(
-            """
+            f"""
             We use a **Random Forest** model — think of it as a committee of **200 decision trees** voting on whether a visitor will buy:
 
-            - **Fair Testing (80/20 Split):** The model learns from **80% of visits (9,764)** and is tested on the remaining **20% (2,441)** it has never seen, keeping the exact 84.5% / 15.5% buyer ratio in both groups.
+            - **Fair Testing (80/20 Split):** The model learns from **80% of visits ({n_train_sessions:,})** and is tested on the remaining **20% ({n_test_sessions:,})** it has never seen, keeping the exact {no_buy_rate_pct:.1f}% / {buy_rate_pct:.1f}% buyer ratio in both groups.
             - **Zero Cheating (No Data Leakage):** All preparation steps run strictly inside a `scikit-learn` `Pipeline` fitted only on training visits.
             - **Why It Fits E-Commerce Data:**
               1. Handles both numbers (time spent, page values) and categories (month, visitor type) effortlessly.
@@ -1138,10 +1165,10 @@ with tab5:
         t_m1.metric("Overall Accuracy", f"{full_model['accuracy'] * 100:.2f}%")
         t_m2.metric("Error Rate", f"{full_model['error_rate'] * 100:.2f}%")
         t_m3, t_m4 = st.columns(2)
-        t_m3.metric("Buyer Precision", f"{full_model['report']['Purchase (True)']['precision'] * 100:.1f}%")
+        t_m3.metric("Buyer Precision", f"{buyer_prec_pct:.1f}%")
         t_m4.metric("ROC-AUC Score", f"{full_model['roc_auc']:.3f}")
         st.caption(
-            f"Tested on **{len(full_model['y_test']):,}** unseen sessions (vs. 84.53% baseline if always guessing 'No Purchase')."
+            f"Tested on **{n_test_sessions:,}** unseen sessions (vs. {no_buy_rate_pct:.2f}% baseline if always guessing 'No Purchase')."
         )
 
     st.markdown("---")
@@ -1199,7 +1226,7 @@ with tab5:
         st.pyplot(fig)
         plt.close(fig)
         st.caption(
-            "(Purpose: Shows exactly how many visits were predicted correctly vs. missed across all 2,441 unseen test visits.)"
+            f"(Purpose: Shows exactly how many visits were predicted correctly vs. missed across all {n_test_sessions:,} unseen test visits.)"
         )
 
     with cm_col2:
@@ -1257,7 +1284,7 @@ with tab5:
     # --- Section 3: Advanced Statistical Checks (Cleanly Grouped in Expander) ---
     with st.expander("🔬 Advanced Model Checks (ROC Curve, Precision-Recall & 5-Fold Stability Test)", expanded=False):
         st.markdown(
-            "These three extra checks verify that our **90.25% accuracy** is genuine, separates buyers cleanly, "
+            f"These three extra checks verify that our **{full_model['accuracy'] * 100:.2f}% accuracy** is genuine, separates buyers cleanly, "
             "and holds up consistently across different test splits."
         )
 
@@ -1507,17 +1534,29 @@ with tab6:
 with tab7:
     st.header("Tab 7: What Did We Learn? — Business Insights & Action Plan")
     st.markdown(
-        "Data science only creates value when numbers turn into **clear decisions**. "
-        "Below are the **four biggest takeaways** from our 12,330 real shopping sessions and a **step-by-step action plan** "
-        "an e-commerce team can apply right away."
+        f"Data science only creates value when numbers turn into **clear decisions**. "
+        f"Below are the **four biggest takeaways** from our **{n_total_sessions:,} stratified real shopping sessions** "
+        f"(sampled from 12,330 UCI records) and a **step-by-step action plan** an e-commerce team can apply right away."
     )
+
+    # Dynamic duration tier rates for Tab 7
+    t7_bins = [-0.1, 0.0, 300.0, 1200.0, float("inf")]
+    t7_labels = ["0s", "short", "medium", "long"]
+    t7_tiers = pd.cut(df_clean["ProductRelated_Duration"], bins=t7_bins, labels=t7_labels)
+    t7_rates = df_clean.groupby(t7_tiers, observed=True)[TARGET_COL].mean() * 100
+    r_0s = float(t7_rates["0s"])
+    r_short = float(t7_rates["short"])
+    r_med = float(t7_rates["medium"])
+    r_long = float(t7_rates["long"])
+    long_vs_0s = r_long / max(r_0s, 0.1)
+    r_be_t7 = float(df_clean[["BounceRates", "ExitRates"]].corr().iloc[0, 1])
 
     # --- Top 4 Insights KPI Strip ---
     ins1, ins2, ins3, ins4 = st.columns(4)
-    ins1.metric("#1 Buyer Signal", "PageValues", "39.2% of model power")
-    ins2.metric("20+ Min Browsing Lift", "23.6% Buy Rate", "11× higher than 0s")
-    ins3.metric("Buyer vs. Non-Buyer Exit", "0.016 vs 0.029", "Half the exit rate")
-    ins4.metric("Peak Month (November)", "25.4% Buy Rate", "15× higher than Feb")
+    ins1.metric("#1 Buyer Signal", top1_feat, f"{top1_imp_pct:.1f}% of model power")
+    ins2.metric("20+ Min Browsing Lift", f"{r_long:.1f}% Buy Rate", f"{long_vs_0s:.0f}× higher than 0s")
+    ins3.metric("Buyer vs. Non-Buyer Exit", f"{exit_med_true:.3f} vs {exit_med_false:.3f}", "Nearly half the exit rate")
+    ins4.metric("Peak Month (November)", f"{nov_rate_pct:.1f}% Buy Rate", f"{nov_feb_ratio:.0f}× higher than Feb")
 
     st.markdown("---")
 
@@ -1527,10 +1566,10 @@ with tab7:
         {
             "Priority": ["1 (Immediate)", "2 (High)", "3 (High)", "4 (Seasonal)"],
             "What the Data Shows": [
-                "PageValues is #1 predictor (39.2% importance); sessions with PageValues = 0 almost never buy.",
-                "Product browsing conversion jumps from 2.1% (0s) and 6.3% (<5 min) to 18.0% (5–20 min) and 23.6% (>20 min).",
-                "Non-buyers have nearly 2× higher ExitRates (median 0.029 vs. 0.016); BounceRates & ExitRates move together (r = 0.90).",
-                "November reaches 25.4% conversion (Black Friday peak) vs. February at 1.6%; Autumn strongly beats Spring.",
+                f"{top1_feat} is #1 predictor ({top1_imp_pct:.1f}% importance); sessions with PageValues = 0 almost never buy.",
+                f"Product browsing conversion jumps from {r_0s:.1f}% (0s) and {r_short:.1f}% (<5 min) to {r_med:.1f}% (5–20 min) and {r_long:.1f}% (>20 min).",
+                f"Non-buyers have nearly 2× higher ExitRates (median {exit_med_false:.3f} vs. {exit_med_true:.3f}); BounceRates & ExitRates move together (r = {r_be_t7:.2f}).",
+                f"November reaches {nov_rate_pct:.1f}% conversion (Black Friday peak) vs. February at {feb_rate_pct:.1f}%; Autumn strongly beats Spring.",
             ],
             "Target Audience": [
                 "On-the-fence shoppers with 30%–60% predicted buy probability",
@@ -1546,7 +1585,7 @@ with tab7:
             ],
             "Expected Business Impact": [
                 "Higher conversion rate & lower cart abandonment without wasting discount margin",
-                "More browsers cross into the 18%–24% high-converting engagement zone",
+                "More browsers cross into the 18%–23% high-converting engagement zone",
                 "Lower bounce/exit leakage and better return on existing ad traffic",
                 "Stronger Return on Ad Spend (ROAS) across the full calendar year",
             ],
@@ -1616,7 +1655,7 @@ with tab7:
     with sim_note_col:
         st.markdown("#### Executive Takeaway")
         st.info(
-            "Because **84.5%** of sessions currently leave without buying, even a modest **+1.5 percentage point** "
+            f"Because **{no_buy_rate_pct:.1f}%** of sessions currently leave without buying, even a modest **+{conv_lift_pp:.1f} percentage point** "
             "improvement from fixing high-exit pages and nudging undecided high-intent visitors creates substantial "
             "recurring revenue — **without spending extra money to buy new website traffic**."
         )
