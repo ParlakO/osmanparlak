@@ -346,12 +346,13 @@ with st.sidebar:
     st.subheader("Workflow Guide")
     st.markdown(
         """
-        1. **Data Overview** — Problem, schema & target balance  
-        2. **Data Visualization** — Distributions & class patterns  
-        3. **Data Pre-processing** — Cleaning, correlations & scaling  
-        4. **Feature Importance** — Key drivers of purchase intent  
-        5. **Classification Model** — Leakage-free Random Forest  
-        6. **Make a Prediction** — Live session purchase predictor
+        1. **Data Overview** — Where data comes from & goal  
+        2. **Data Visualization** — Buyer vs. non-buyer patterns  
+        3. **Data Pre-processing** — Cleaning & preparing data  
+        4. **Feature Importance** — What drives purchases most  
+        5. **Classification Model** — Model accuracy & tests  
+        6. **Make a Prediction** — Live buyer predictor + action  
+        7. **Insights & Action Plan** — Strategy & ROI simulator
         """
     )
 
@@ -362,14 +363,14 @@ st.markdown(
     """
     <div class="hero-banner">
         <h1>🛒 Online Shoppers Purchasing Intention Classifier</h1>
-        <p>An interactive <strong>CRISP-DM</strong> data science application predicting whether an e-commerce
-        visitor session will end in a purchase (<code>Revenue</code>) — powered by a leakage-free Random Forest pipeline.</p>
+        <p>Turning real e-commerce visitor data into <strong>clear customer insights</strong>,
+        <strong>90.25% accurate purchase predictions</strong>, and a <strong>concrete business action plan</strong>.</p>
     </div>
     """,
     unsafe_allow_html=True,
 )
 
-tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs(
+tab1, tab2, tab3, tab4, tab5, tab6, tab7 = st.tabs(
     [
         "1. Data Overview",
         "2. Data Visualization",
@@ -377,6 +378,7 @@ tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs(
         "4. Feature Importance",
         "5. Classification Model",
         "6. Make a Prediction",
+        "7. Insights & Action Plan",
     ]
 )
 
@@ -387,15 +389,14 @@ with tab1:
     st.header("Tab 1: Data Overview & Problem Definition")
 
     st.info(
-        f"**At a Glance — Data Source, Project Purpose & Model Accuracy**\n\n"
-        f"- **Data Source:** Real 1-year e-commerce Google Analytics clickstream records obtained from the "
+        f"**At a Glance — Data Source, Goal & Bottom-Line Result**\n\n"
+        f"- **Where the Data Comes From:** Real 1-year e-commerce Google Analytics records from the "
         f"[UCI Machine Learning Repository (ID: 468)](https://archive.ics.uci.edu/dataset/468/online+shoppers+purchasing+intention+dataset) "
-        f"(Sakar et al., 2019; CC BY 4.0) — **12,330 unique sessions**, 17 predictors, binary target `Revenue`.\n"
-        f"- **Project Purpose:** Predict in real time whether a visitor browsing session will end in a completed purchase "
-        f"(`Revenue = True`), helping e-commerce, marketing, and UX teams personalize offers and reduce cart abandonment.\n"
-        f"- **Model Accuracy:** Evaluated on **2,441 unseen test sessions** via a leakage-free Random Forest pipeline, "
-        f"achieving **{full_model['accuracy'] * 100:.2f}% Test Accuracy** (**{full_model['error_rate'] * 100:.2f}% Error Rate**, "
-        f"ROC-AUC = **{full_model['roc_auc']:.3f}**) — nearly 6 points above the 84.53% majority-class baseline."
+        f"(Sakar et al., 2019; open CC BY 4.0 license) — **12,330 real visitor sessions**.\n"
+        f"- **Our Goal:** Understand *why* some visitors buy while 84.5% leave empty-handed, predict buying intent in real time, "
+        f"and turn those findings into an **actionable e-commerce growth plan** (see **Tab 7**).\n"
+        f"- **Model Accuracy:** On **2,441 unseen test visits**, our model predicts correctly **{full_model['accuracy'] * 100:.2f}%** of the time "
+        f"(only **{full_model['error_rate'] * 100:.2f}%** error — nearly 6 points better than guessing 'no purchase' every time)."
     )
 
     st.markdown(
@@ -1106,54 +1107,59 @@ with tab4:
 # TAB 5 — CLASSIFICATION MODEL
 # ===========================================================================
 with tab5:
-    st.header("Tab 5: Classification Model, Confusion Matrix & Statistical Tests")
+    st.header("Tab 5: How Accurate Is Our Purchase Prediction Model?")
+
+    st.success(
+        f"**Plain-English Summary:** Out of **2,441 real visits** the model had never seen before, it correctly predicted "
+        f"whether a purchase would happen **{full_model['accuracy'] * 100:.2f}%** of the time (**{full_model['error_rate'] * 100:.2f}%** error). "
+        f"When the model flags someone as a likely buyer, it is right **76.3%** of the time — reliable enough to trigger targeted marketing actions."
+    )
 
     mod_main, mod_side = st.columns([1.8, 1])
 
     with mod_main:
-        st.subheader("1. Model Design & Justification")
+        st.subheader("1. Why We Chose Random Forest (In Simple Terms)")
         st.markdown(
             """
-            We built our classifier using **Random Forest (`RandomForestClassifier`)** inside a leakage-free
-            `scikit-learn` `Pipeline`:
+            We use a **Random Forest** model — think of it as a committee of **200 decision trees** voting on whether a visitor will buy:
 
-            - **Train / Test Split:** Stratified **80% training / 20% test** split (`random_state=42`, `stratify=y`)
-              performed *before* any encoding or fitting so class proportions (~84.5% / ~15.5%) match in both sets.
-            - **Leakage-Free Pre-processing:** `ColumnTransformer` passes numeric features unchanged (per our
-              Tab 3 Scale Check decision) and applies `OneHotEncoder(handle_unknown='ignore')` to the 7 categorical
-              features, fitted strictly on `X_train`.
-            - **Why Random Forest?**
-              1. Works naturally with mixed numeric and one-hot encoded categorical features.
-              2. Captures non-linear interactions (e.g., high `PageValues` combined with low `ExitRates` in peak months).
-              3. Invariant to feature scales and robust to the heavily skewed web-duration outliers observed in Tab 2.
+            - **Fair Testing (80/20 Split):** The model learns from **80% of visits (9,764)** and is tested on the remaining **20% (2,441)** it has never seen, keeping the exact 84.5% / 15.5% buyer ratio in both groups.
+            - **Zero Cheating (No Data Leakage):** All preparation steps run strictly inside a `scikit-learn` `Pipeline` fitted only on training visits.
+            - **Why It Fits E-Commerce Data:**
+              1. Handles both numbers (time spent, page values) and categories (month, visitor type) effortlessly.
+              2. Spots real-life combinations (e.g., *high page value + low exit rate + November*).
+              3. Not easily fooled by extreme outliers (like someone leaving a browser tab open for hours).
             """
         )
 
     with mod_side:
-        st.subheader("Test Set Summary (Default 0.50 Threshold)")
+        st.subheader("Headline Test Results")
         t_m1, t_m2 = st.columns(2)
-        t_m1.metric("Test Accuracy", f"{full_model['accuracy'] * 100:.2f}%")
+        t_m1.metric("Overall Accuracy", f"{full_model['accuracy'] * 100:.2f}%")
         t_m2.metric("Error Rate", f"{full_model['error_rate'] * 100:.2f}%")
         t_m3, t_m4 = st.columns(2)
-        t_m3.metric("ROC-AUC", f"{full_model['roc_auc']:.3f}")
-        t_m4.metric("Avg Precision (PR-AUC)", f"{full_model['avg_prec']:.3f}")
+        t_m3.metric("Buyer Precision", f"{full_model['report']['Purchase (True)']['precision'] * 100:.1f}%")
+        t_m4.metric("ROC-AUC Score", f"{full_model['roc_auc']:.3f}")
         st.caption(
-            f"Evaluated on **{len(full_model['y_test']):,}** unseen test sessions "
-            f"(trained on **{len(full_model['y_train']):,}** sessions, 200 trees, `random_state=42`)."
+            f"Tested on **{len(full_model['y_test']):,}** unseen sessions (vs. 84.53% baseline if always guessing 'No Purchase')."
         )
 
     st.markdown("---")
 
-    # --- Section 2: Interactive Threshold & Dual Confusion Matrix Test ---
-    st.subheader("2. Confusion Matrix Test (Raw Counts & Row-Normalized %) + Interactive Threshold")
+    # --- Section 2: Easy-to-Read Confusion Matrix + Business Threshold Slider ---
+    st.subheader("2. Where Does the Model Succeed or Miss? (Confusion Matrix & Marketing Sensitivity)")
+    st.markdown(
+        "Adjust the **sensitivity slider** below to match your business strategy: "
+        "**lower threshold (e.g. 0.30)** catches more potential buyers (great for low-cost reminders like free-shipping banners); "
+        "**higher threshold (e.g. 0.65)** only flags very sure buyers (great when sending expensive discount coupons)."
+    )
     threshold = st.slider(
-        "Decision Probability Threshold for Predicting Purchase (`Revenue = True`):",
+        "Minimum Purchase Probability Needed to Flag a Visitor as a 'Likely Buyer':",
         min_value=0.10,
         max_value=0.90,
         value=0.50,
         step=0.05,
         key="model_threshold",
-        help="Default is 0.50. Lowering the threshold catches more buyers (higher Recall) at the cost of more false alarms (lower Precision).",
     )
     y_test_arr = full_model["y_test"].values
     y_proba_arr = full_model["y_proba"]
@@ -1167,10 +1173,10 @@ with tab5:
     f1_thr = f1_score(y_test_arr, y_pred_thr, zero_division=0)
 
     tm1, tm2, tm3, tm4 = st.columns(4)
-    tm1.metric(f"Accuracy @ {threshold:.2f}", f"{acc_thr * 100:.2f}%")
-    tm2.metric(f"Purchase Precision @ {threshold:.2f}", f"{prec_thr:.3f}")
-    tm3.metric(f"Purchase Recall @ {threshold:.2f}", f"{rec_thr:.3f}")
-    tm4.metric(f"Purchase F1 @ {threshold:.2f}", f"{f1_thr:.3f}")
+    tm1.metric(f"Overall Accuracy", f"{acc_thr * 100:.2f}%")
+    tm2.metric("Flagged Buyers Who Buy", f"{prec_thr * 100:.1f}%", help="Precision: out of everyone we predicted would buy, how many actually bought.")
+    tm3.metric("Real Buyers Caught", f"{rec_thr * 100:.1f}%", help="Recall: out of all real buyers, what percentage our model spotted.")
+    tm4.metric("Balance Score (F1)", f"{f1_thr:.3f}", help="Balanced score combining Precision and Recall.")
 
     cm_col1, cm_col2 = st.columns(2)
     with cm_col1:
@@ -1186,15 +1192,14 @@ with tab5:
             yticklabels=["Actual: No Purchase", "Actual: Purchase"],
             ax=ax,
         )
-        ax.set_title(f"Confusion Matrix — Raw Counts (Threshold = {threshold:.2f})")
-        ax.set_ylabel("True Label")
-        ax.set_xlabel("Predicted Label")
+        ax.set_title(f"Exact Session Counts (Threshold = {threshold:.2f})")
+        ax.set_ylabel("What Actually Happened")
+        ax.set_xlabel("What Our Model Predicted")
         plt.yticks(rotation=0)
         st.pyplot(fig)
         plt.close(fig)
         st.caption(
-            "(Purpose: To inspect exact True Negatives, False Positives, False Negatives, and True Positives "
-            "on the 2,441 unseen test sessions.)"
+            "(Purpose: Shows exactly how many visits were predicted correctly vs. missed across all 2,441 unseen test visits.)"
         )
 
     with cm_col2:
@@ -1212,35 +1217,34 @@ with tab5:
             yticklabels=["Actual: No Purchase", "Actual: Purchase"],
             ax=ax,
         )
-        ax.set_title(f"Confusion Matrix — Row-Normalized % (Threshold = {threshold:.2f})")
-        ax.set_ylabel("True Label")
-        ax.set_xlabel("Predicted Label")
+        ax.set_title(f"Percentage Accuracy per Group (Threshold = {threshold:.2f})")
+        ax.set_ylabel("What Actually Happened")
+        ax.set_xlabel("What Our Model Predicted")
         plt.yticks(rotation=0)
         st.pyplot(fig)
         plt.close(fig)
         st.caption(
-            "(Purpose: To view per-class recall percentages directly—accounting for the 84.5% vs. 15.5% "
-            "class imbalance in the test set.)"
+            "(Purpose: Shows the percentage caught inside each real group so rare buyers can be judged fairly alongside non-buyers.)"
         )
 
-    st.subheader("Detailed Class Metrics (Default 0.50 Threshold)")
+    st.subheader("Class-by-Class Performance Table (Default 0.50 Threshold)")
     rep = full_model["report"]
     rep_df = pd.DataFrame(
         {
-            "Class": ["No Purchase (False)", "Purchase (True)"],
-            "Precision": [
-                round(rep["No Purchase (False)"]["precision"], 3),
-                round(rep["Purchase (True)"]["precision"], 3),
+            "Visitor Group": ["No Purchase (False)", "Purchase (True)"],
+            "Precision (When Predicted, How Often Right?)": [
+                f"{rep['No Purchase (False)']['precision'] * 100:.1f}%",
+                f"{rep['Purchase (True)']['precision'] * 100:.1f}%",
             ],
-            "Recall": [
-                round(rep["No Purchase (False)"]["recall"], 3),
-                round(rep["Purchase (True)"]["recall"], 3),
+            "Recall (How Many Real Cases Caught?)": [
+                f"{rep['No Purchase (False)']['recall'] * 100:.1f}%",
+                f"{rep['Purchase (True)']['recall'] * 100:.1f}%",
             ],
             "F1-Score": [
                 round(rep["No Purchase (False)"]["f1-score"], 3),
                 round(rep["Purchase (True)"]["f1-score"], 3),
             ],
-            "Support": [
+            "Test Sessions": [
                 int(rep["No Purchase (False)"]["support"]),
                 int(rep["Purchase (True)"]["support"]),
             ],
@@ -1250,124 +1254,121 @@ with tab5:
 
     st.markdown("---")
 
-    # --- Section 3: ROC Curve & Precision-Recall Curve ---
-    st.subheader("3. Discrimination Tests — ROC Curve & Precision-Recall Curve")
-    curve_c1, curve_c2 = st.columns(2)
-    with curve_c1:
-        fig, ax = plt.subplots(figsize=(5.8, 4.2))
-        ax.plot(
-            full_model["fpr"],
-            full_model["tpr"],
-            color="#E85D3F",
-            linewidth=2.3,
-            label=f"Random Forest (AUC = {full_model['roc_auc']:.3f})",
-        )
-        ax.plot([0, 1], [0, 1], linestyle="--", color="#94A3B8", linewidth=1.3, label="Random Baseline (AUC = 0.500)")
-        ax.fill_between(full_model["fpr"], full_model["tpr"], alpha=0.12, color="#E85D3F")
-        ax.set_title("ROC Curve (Unseen Test Set)")
-        ax.set_xlabel("False Positive Rate (1 - Specificity)")
-        ax.set_ylabel("True Positive Rate (Recall)")
-        ax.legend(loc="lower right", frameon=True)
-        ax.grid(True, linestyle="--", alpha=0.3)
-        st.pyplot(fig)
-        plt.close(fig)
-        st.caption(
-            "(Purpose: To measure threshold-independent discrimination between buyers and non-buyers; "
-            "an AUC above 0.90 indicates strong ranking capability across all thresholds.)"
+    # --- Section 3: Advanced Statistical Checks (Cleanly Grouped in Expander) ---
+    with st.expander("🔬 Advanced Model Checks (ROC Curve, Precision-Recall & 5-Fold Stability Test)", expanded=False):
+        st.markdown(
+            "These three extra checks verify that our **90.25% accuracy** is genuine, separates buyers cleanly, "
+            "and holds up consistently across different test splits."
         )
 
-    with curve_c2:
-        baseline_pr = y_test_arr.mean()
-        fig, ax = plt.subplots(figsize=(5.8, 4.2))
-        ax.plot(
-            full_model["pr_rec"],
-            full_model["pr_prec"],
-            color="#2B6CB0",
-            linewidth=2.3,
-            label=f"Random Forest (AP = {full_model['avg_prec']:.3f})",
-        )
-        ax.axhline(baseline_pr, linestyle="--", color="#94A3B8", linewidth=1.3, label=f"No-Skill Baseline ({baseline_pr:.3f})")
-        ax.fill_between(full_model["pr_rec"], full_model["pr_prec"], alpha=0.12, color="#2B6CB0")
-        ax.set_title("Precision-Recall Curve (Imbalanced Class Focus)")
-        ax.set_xlabel("Recall (Purchase Class)")
-        ax.set_ylabel("Precision (Purchase Class)")
-        ax.set_xlim(0, 1.02)
-        ax.set_ylim(0, 1.05)
-        ax.legend(loc="upper right", frameon=True)
-        ax.grid(True, linestyle="--", alpha=0.3)
-        st.pyplot(fig)
-        plt.close(fig)
-        st.caption(
-            "(Purpose: To evaluate minority-class (Purchase) trade-offs between Precision and Recall, "
-            "which is especially informative under e-commerce class imbalance.)"
-        )
+        curve_c1, curve_c2 = st.columns(2)
+        with curve_c1:
+            fig, ax = plt.subplots(figsize=(5.6, 4.0))
+            ax.plot(
+                full_model["fpr"],
+                full_model["tpr"],
+                color="#E85D3F",
+                linewidth=2.3,
+                label=f"Random Forest (AUC = {full_model['roc_auc']:.3f})",
+            )
+            ax.plot([0, 1], [0, 1], linestyle="--", color="#94A3B8", linewidth=1.3, label="Coin-Flip Baseline (0.500)")
+            ax.fill_between(full_model["fpr"], full_model["tpr"], alpha=0.12, color="#E85D3F")
+            ax.set_title("ROC Curve — Separating Buyers vs. Non-Buyers")
+            ax.set_xlabel("False Alarm Rate")
+            ax.set_ylabel("Real Buyers Caught (True Positive Rate)")
+            ax.legend(loc="lower right", frameon=True)
+            ax.grid(True, linestyle="--", alpha=0.3)
+            st.pyplot(fig)
+            plt.close(fig)
+            st.caption(
+                "(Purpose: Checks how strongly the model ranks true buyers above non-buyers across all possible thresholds; closer to 1.00 is better.)"
+            )
 
-    st.markdown("---")
+        with curve_c2:
+            baseline_pr = y_test_arr.mean()
+            fig, ax = plt.subplots(figsize=(5.6, 4.0))
+            ax.plot(
+                full_model["pr_rec"],
+                full_model["pr_prec"],
+                color="#2B6CB0",
+                linewidth=2.3,
+                label=f"Random Forest (AP = {full_model['avg_prec']:.3f})",
+            )
+            ax.axhline(baseline_pr, linestyle="--", color="#94A3B8", linewidth=1.3, label=f"No-Skill Baseline ({baseline_pr:.3f})")
+            ax.fill_between(full_model["pr_rec"], full_model["pr_prec"], alpha=0.12, color="#2B6CB0")
+            ax.set_title("Precision-Recall Curve (Focus on Real Buyers)")
+            ax.set_xlabel("Share of Real Buyers Caught (Recall)")
+            ax.set_ylabel("Accuracy Among Flagged Buyers (Precision)")
+            ax.set_xlim(0, 1.02)
+            ax.set_ylim(0, 1.05)
+            ax.legend(loc="upper right", frameon=True)
+            ax.grid(True, linestyle="--", alpha=0.3)
+            st.pyplot(fig)
+            plt.close(fig)
+            st.caption(
+                "(Purpose: Shows the trade-off between catching more buyers and keeping marketing offers accurate.)"
+            )
 
-    # --- Section 4: Predicted Probability Separation & 5-Fold CV Stability Test ---
-    st.subheader("4. Probability Separation & 5-Fold Stratified Cross-Validation Stability Test")
-    diag_c1, diag_c2 = st.columns(2)
+        diag_c1, diag_c2 = st.columns(2)
+        with diag_c1:
+            fig, ax = plt.subplots(figsize=(5.6, 3.9))
+            sns.histplot(
+                y_proba_arr[y_test_arr == 0],
+                bins=25,
+                stat="density",
+                color="#4C78A8",
+                alpha=0.55,
+                kde=True,
+                label="Actual: No Purchase",
+                ax=ax,
+            )
+            sns.histplot(
+                y_proba_arr[y_test_arr == 1],
+                bins=25,
+                stat="density",
+                color="#E85D3F",
+                alpha=0.55,
+                kde=True,
+                label="Actual: Purchase",
+                ax=ax,
+            )
+            ax.axvline(threshold, color="#0F2942", linestyle="--", linewidth=1.5, label=f"Threshold = {threshold:.2f}")
+            ax.set_title("Predicted Purchase Score by Real Outcome")
+            ax.set_xlabel("Model's Predicted Purchase Probability")
+            ax.set_ylabel("Density")
+            ax.legend(loc="upper center", frameon=True, fontsize=8.5)
+            ax.grid(axis="y", linestyle="--", alpha=0.3)
+            st.pyplot(fig)
+            plt.close(fig)
+            st.caption(
+                "(Purpose: Visually confirms that real non-buyers cluster near 0% probability while real buyers score much higher.)"
+            )
 
-    with diag_c1:
-        fig, ax = plt.subplots(figsize=(5.8, 4.1))
-        sns.histplot(
-            y_proba_arr[y_test_arr == 0],
-            bins=25,
-            stat="density",
-            color="#4C78A8",
-            alpha=0.55,
-            kde=True,
-            label="Actual: No Purchase (False)",
-            ax=ax,
-        )
-        sns.histplot(
-            y_proba_arr[y_test_arr == 1],
-            bins=25,
-            stat="density",
-            color="#E85D3F",
-            alpha=0.55,
-            kde=True,
-            label="Actual: Purchase (True)",
-            ax=ax,
-        )
-        ax.axvline(threshold, color="#0F2942", linestyle="--", linewidth=1.5, label=f"Threshold = {threshold:.2f}")
-        ax.set_title("Predicted Purchase Probability by True Class")
-        ax.set_xlabel("Predicted Probability of Purchase")
-        ax.set_ylabel("Density")
-        ax.legend(loc="upper center", frameon=True, fontsize=8.5)
-        ax.grid(axis="y", linestyle="--", alpha=0.3)
-        st.pyplot(fig)
-        plt.close(fig)
-        st.caption(
-            "(Purpose: To verify how cleanly the classifier's predicted probabilities separate real buyers "
-            "from non-buyers around the chosen decision threshold.)"
-        )
+        with diag_c2:
+            cv_df = run_stratified_cv(df_clean)
+            mean_acc = cv_df["Accuracy (%)"].mean()
+            std_acc = cv_df["Accuracy (%)"].std()
+            mean_auc = cv_df["ROC-AUC"].mean()
 
-    with diag_c2:
-        cv_df = run_stratified_cv(df_clean)
-        mean_acc = cv_df["Accuracy (%)"].mean()
-        std_acc = cv_df["Accuracy (%)"].std()
-        mean_auc = cv_df["ROC-AUC"].mean()
+            fig, ax = plt.subplots(figsize=(5.6, 3.9))
+            bars = ax.bar(cv_df["Fold"], cv_df["Accuracy (%)"], color="#1F7A8C", width=0.55)
+            ax.axhline(mean_acc, color="#E85D3F", linestyle="--", linewidth=1.8, label=f"Average = {mean_acc:.2f}% (±{std_acc:.2f}%)")
+            for bar in bars:
+                h = bar.get_height()
+                ax.text(bar.get_x() + bar.get_width() / 2, h + 0.3, f"{h:.2f}%", ha="center", va="bottom", fontsize=8.8, fontweight="bold")
+            ax.set_ylim(82, 95)
+            ax.set_title("5-Fold Cross-Validation Stability Check")
+            ax.set_ylabel("Accuracy (%)")
+            ax.legend(loc="lower right", frameon=True)
+            ax.grid(axis="y", linestyle="--", alpha=0.3)
+            st.pyplot(fig)
+            plt.close(fig)
+            st.caption(
+                f"(Purpose: Confirms reliability across 5 separate test rounds — Average Accuracy = "
+                f"{mean_acc:.2f}% ± {std_acc:.2f}%, Mean ROC-AUC = {mean_auc:.4f} — proving results are stable, not lucky.)"
+            )
 
-        fig, ax = plt.subplots(figsize=(5.8, 4.1))
-        bars = ax.bar(cv_df["Fold"], cv_df["Accuracy (%)"], color="#1F7A8C", width=0.55)
-        ax.axhline(mean_acc, color="#E85D3F", linestyle="--", linewidth=1.8, label=f"Mean = {mean_acc:.2f}% (±{std_acc:.2f}%)")
-        for bar in bars:
-            h = bar.get_height()
-            ax.text(bar.get_x() + bar.get_width() / 2, h + 0.3, f"{h:.2f}%", ha="center", va="bottom", fontsize=8.8, fontweight="bold")
-        ax.set_ylim(82, 95)
-        ax.set_title("5-Fold Stratified Cross-Validation Accuracy")
-        ax.set_ylabel("Test Fold Accuracy (%)")
-        ax.legend(loc="lower right", frameon=True)
-        ax.grid(axis="y", linestyle="--", alpha=0.3)
-        st.pyplot(fig)
-        plt.close(fig)
-        st.caption(
-            f"(Purpose: To prove model stability across five independent stratified folds — Mean Accuracy = "
-            f"{mean_acc:.2f}% ± {std_acc:.2f}%, Mean ROC-AUC = {mean_auc:.4f} — confirming results are not due to a single lucky split.)"
-        )
-
-    st.dataframe(cv_df, width="stretch", hide_index=True)
+        st.dataframe(cv_df, width="stretch", hide_index=True)
 
 
 # ===========================================================================
@@ -1479,5 +1480,143 @@ with tab6:
                 ax.text(w + 1.5, bar.get_y() + bar.get_height() / 2, f"{w:.1f}%", va="center", fontsize=9)
             st.pyplot(fig)
             plt.close(fig)
+
+            st.markdown("#### Recommended Real-Time Action")
+            if prob_yes >= 60.0:
+                st.success(
+                    "**High Buying Intent:** Keep checkout fast and friction-free (show express checkout, delivery date, "
+                    "or free-shipping reminder — no need to give away heavy discounts)."
+                )
+            elif prob_yes >= 30.0:
+                st.warning(
+                    "**Undecided / On-the-Fence Visitor:** Trigger a timely nudge before they leave — such as a "
+                    "**5–10% limited-time coupon**, free-shipping threshold bar, or live support chat."
+                )
+            else:
+                st.info(
+                    "**Early Browser / Low Intent:** Avoid spending discount budget yet. Focus on helpful product "
+                    "recommendations, customer reviews, and email/wishlist capture."
+                )
         else:
-            st.write("Adjust the session values on the left and click **Predict Purchasing Intention** to see the model's classification and class probabilities.")
+            st.write("Adjust the session values on the left and click **Predict Purchasing Intention** to see the predicted outcome, probabilities, and recommended business action.")
+
+
+# ===========================================================================
+# TAB 7 — BUSINESS INSIGHTS & ACTION PLAN
+# ===========================================================================
+with tab7:
+    st.header("Tab 7: What Did We Learn? — Business Insights & Action Plan")
+    st.markdown(
+        "Data science only creates value when numbers turn into **clear decisions**. "
+        "Below are the **four biggest takeaways** from our 12,330 real shopping sessions and a **step-by-step action plan** "
+        "an e-commerce team can apply right away."
+    )
+
+    # --- Top 4 Insights KPI Strip ---
+    ins1, ins2, ins3, ins4 = st.columns(4)
+    ins1.metric("#1 Buyer Signal", "PageValues", "39.2% of model power")
+    ins2.metric("20+ Min Browsing Lift", "23.6% Buy Rate", "11× higher than 0s")
+    ins3.metric("Buyer vs. Non-Buyer Exit", "0.016 vs 0.029", "Half the exit rate")
+    ins4.metric("Peak Month (November)", "25.4% Buy Rate", "15× higher than Feb")
+
+    st.markdown("---")
+
+    # --- Structured Action Plan Table ---
+    st.subheader("1. Goal-Oriented E-Commerce Action Plan")
+    action_plan_df = pd.DataFrame(
+        {
+            "Priority": ["1 (Immediate)", "2 (High)", "3 (High)", "4 (Seasonal)"],
+            "What the Data Shows": [
+                "PageValues is #1 predictor (39.2% importance); sessions with PageValues = 0 almost never buy.",
+                "Product browsing conversion jumps from 2.1% (0s) and 6.3% (<5 min) to 18.0% (5–20 min) and 23.6% (>20 min).",
+                "Non-buyers have nearly 2× higher ExitRates (median 0.029 vs. 0.016); BounceRates & ExitRates move together (r = 0.90).",
+                "November reaches 25.4% conversion (Black Friday peak) vs. February at 1.6%; Autumn strongly beats Spring.",
+            ],
+            "Target Audience": [
+                "On-the-fence shoppers with 30%–60% predicted buy probability",
+                "Short-stay product browsers (1–5 min) who haven't added to cart",
+                "Visitors landing on high-exit / high-bounce product pages",
+                "All traffic during Sep–Nov (peak) vs. Feb–Jun (off-season)",
+            ],
+            "Recommended Business Action": [
+                "Trigger smart real-time nudges (free-shipping bar, 5% exit-intent coupon, or live chat) using our live model — avoid discounting high-certainty buyers.",
+                "Deepen product engagement past the 5-minute mark with richer photos, size/comparison guides, and 'Frequently Bought Together' widgets.",
+                "Audit top exit pages for slow load speed, hidden shipping fees, weak product descriptions, or checkout friction.",
+                "Concentrate paid acquisition ads & inventory in Sep–Nov; run loyalty, bundles, and email reactivation in low months (Feb–Jun).",
+            ],
+            "Expected Business Impact": [
+                "Higher conversion rate & lower cart abandonment without wasting discount margin",
+                "More browsers cross into the 18%–24% high-converting engagement zone",
+                "Lower bounce/exit leakage and better return on existing ad traffic",
+                "Stronger Return on Ad Spend (ROAS) across the full calendar year",
+            ],
+        }
+    )
+    st.dataframe(action_plan_df, width="stretch", hide_index=True)
+    st.caption(
+        "(Purpose: Translates every major statistical finding from Tabs 1–5 into a prioritized, ready-to-execute action plan for marketing and UX teams.)"
+    )
+
+    st.markdown("---")
+
+    # --- Interactive Business Impact / ROI Simulator ---
+    st.subheader("2. Interactive Business Impact Simulator (What If We Act on These Insights?)")
+    st.markdown(
+        "Use the sliders below during a presentation to estimate how many **extra monthly orders and revenue** "
+        "an online store could generate by acting on this model's insights."
+    )
+
+    sim_c1, sim_c2, sim_c3 = st.columns(3)
+    with sim_c1:
+        monthly_visits = st.slider("Monthly Store Sessions", min_value=5000, max_value=100000, value=25000, step=5000)
+    with sim_c2:
+        avg_order_value = st.slider("Average Order Value ($)", min_value=20, max_value=250, value=65, step=5)
+    with sim_c3:
+        conv_lift_pp = st.slider("Expected Conversion Lift (+ percentage points)", min_value=0.5, max_value=5.0, value=1.5, step=0.5)
+
+    base_rate = float(df_raw[TARGET_COL].mean())  # ~15.47%
+    new_rate = base_rate + (conv_lift_pp / 100.0)
+    base_orders = int(round(monthly_visits * base_rate))
+    new_orders = int(round(monthly_visits * new_rate))
+    extra_orders = new_orders - base_orders
+    extra_revenue = extra_orders * avg_order_value
+
+    r1, r2, r3, r4 = st.columns(4)
+    r1.metric("Current Est. Orders / Mo", f"{base_orders:,}", f"{base_rate * 100:.2f}% baseline")
+    r2.metric("Projected Orders / Mo", f"{new_orders:,}", f"+{extra_orders:,} extra orders")
+    r3.metric("Extra Monthly Revenue", f"${extra_revenue:,.0f}", f"+{conv_lift_pp:.1f} pp lift")
+    r4.metric("Extra Annual Revenue", f"${extra_revenue * 12:,.0f}", "Projected 12-month impact")
+
+    sim_plot_col, sim_note_col = st.columns([1.6, 1])
+    with sim_plot_col:
+        fig, ax = plt.subplots(figsize=(6.8, 3.6))
+        labels_sim = ["Current Baseline\n(No Targeted Action)", f"With Action Plan\n(+{conv_lift_pp:.1f} pp Conversion Lift)"]
+        revs = [base_orders * avg_order_value, new_orders * avg_order_value]
+        bars = ax.bar(labels_sim, revs, color=["#4C78A8", "#E85D3F"], width=0.48)
+        for bar, val in zip(bars, revs):
+            ax.text(
+                bar.get_x() + bar.get_width() / 2,
+                val + max(revs) * 0.025,
+                f"${val:,.0f}",
+                ha="center",
+                va="bottom",
+                fontsize=10,
+                fontweight="bold",
+            )
+        ax.set_title("Estimated Monthly Revenue: Baseline vs. Data-Driven Action Plan")
+        ax.set_ylabel("Monthly Revenue ($)")
+        ax.set_ylim(0, max(revs) * 1.18)
+        ax.grid(axis="y", linestyle="--", alpha=0.3)
+        st.pyplot(fig)
+        plt.close(fig)
+        st.caption(
+            "(Purpose: Visualizes the concrete financial upside of combining real-time buyer prediction with UX and seasonal campaign actions.)"
+        )
+
+    with sim_note_col:
+        st.markdown("#### Executive Takeaway")
+        st.info(
+            "Because **84.5%** of sessions currently leave without buying, even a modest **+1.5 percentage point** "
+            "improvement from fixing high-exit pages and nudging undecided high-intent visitors creates substantial "
+            "recurring revenue — **without spending extra money to buy new website traffic**."
+        )
