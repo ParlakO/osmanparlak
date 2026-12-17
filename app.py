@@ -11,12 +11,71 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder
 
 # ---------------------------------------------------------------------------
-# Page Configuration & Global Styling
+# Page Configuration & Editorial Styling
 # ---------------------------------------------------------------------------
 st.set_page_config(
     page_title="Online Shoppers Purchasing Intention Classifier",
     page_icon="🛒",
     layout="wide",
+)
+
+st.markdown(
+    """
+    <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap');
+
+    html, body, [class*="css"] {
+        font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+    h1, h2, h3 {
+        font-family: 'Plus Jakarta Sans', 'Inter', sans-serif !important;
+        letter-spacing: -0.02em;
+    }
+    div[data-testid="stMetric"] {
+        background: rgba(43, 108, 176, 0.08);
+        border: 1px solid rgba(43, 108, 176, 0.22);
+        border-left: 4px solid #E85D3F;
+        border-radius: 10px;
+        padding: 12px 16px;
+    }
+    button[data-baseweb="tab"] {
+        font-family: 'Plus Jakarta Sans', sans-serif !important;
+        font-weight: 600 !important;
+        padding: 10px 16px !important;
+    }
+    .hero-banner {
+        background: linear-gradient(135deg, #0F2942 0%, #1E4E79 60%, #1F7A8C 100%);
+        padding: 24px 28px;
+        border-radius: 14px;
+        border-bottom: 4px solid #E85D3F;
+        margin-bottom: 18px;
+        color: #FFFFFF;
+    }
+    .hero-banner h1 {
+        color: #FFFFFF !important;
+        margin: 0 0 6px 0 !important;
+        font-size: 2rem !important;
+    }
+    .hero-banner p {
+        color: #E2E8F0 !important;
+        margin: 0 !important;
+        font-size: 1.02rem !important;
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
+sns.set_theme(style="whitegrid", context="notebook")
+plt.rcParams.update(
+    {
+        "axes.spines.top": False,
+        "axes.spines.right": False,
+        "axes.titleweight": "bold",
+        "axes.titlesize": 11.5,
+        "axes.labelsize": 10,
+        "grid.alpha": 0.3,
+    }
 )
 
 DATA_PATH = "data/online_shoppers_intention.csv"
@@ -229,10 +288,15 @@ with st.sidebar:
 # ---------------------------------------------------------------------------
 # Main Header & Tabs
 # ---------------------------------------------------------------------------
-st.title("Online Shoppers Purchasing Intention Classifier")
 st.markdown(
-    "An interactive **CRISP-DM** data science application predicting whether an e-commerce "
-    "visitor session will end in a purchase (`Revenue`)."
+    """
+    <div class="hero-banner">
+        <h1>🛒 Online Shoppers Purchasing Intention Classifier</h1>
+        <p>An interactive <strong>CRISP-DM</strong> data science application predicting whether an e-commerce
+        visitor session will end in a purchase (<code>Revenue</code>) — powered by a leakage-free Random Forest pipeline.</p>
+    </div>
+    """,
+    unsafe_allow_html=True,
 )
 
 tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs(
@@ -500,6 +564,41 @@ with tab2:
             "Notice how the two boxes and medians shift relative to each other: when one class's median lies outside or near "
             "the edge of the other class's interquartile range (IQR), that variable provides meaningful class separation. "
             "Toggling outliers on also reveals substantial upper-tail outliers typical of web traffic logs."
+        )
+
+    st.markdown("---")
+
+    # --- Chart 4: Engaging Business Insight — Monthly Conversion Rate ---
+    st.subheader("4. Business Seasonality — Purchase Conversion Rate by Month")
+    month_order = ["Feb", "Mar", "May", "June", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    monthly_conv = (
+        df_raw.groupby("Month", observed=True)[TARGET_COL]
+        .agg(Sessions="count", Purchase_Rate=lambda s: s.mean() * 100)
+        .reindex([m for m in month_order if m in df_raw["Month"].unique()])
+        .reset_index()
+    )
+    c4_plot, c4_text = st.columns([2, 1])
+    with c4_plot:
+        fig, ax = plt.subplots(figsize=(7.5, 3.9))
+        bar_cols = ["#E85D3F" if m == "Nov" else "#2B6CB0" for m in monthly_conv["Month"]]
+        bars = ax.bar(monthly_conv["Month"], monthly_conv["Purchase_Rate"], color=bar_cols, width=0.62)
+        for bar in bars:
+            h = bar.get_height()
+            ax.text(bar.get_x() + bar.get_width() / 2, h + 0.5, f"{h:.1f}%", ha="center", va="bottom", fontsize=8.8, fontweight="bold")
+        ax.set_title("Monthly E-Commerce Purchase Conversion Rate (%)")
+        ax.set_xlabel("Month")
+        ax.set_ylabel("Conversion Rate (%)")
+        ax.set_ylim(0, monthly_conv["Purchase_Rate"].max() * 1.18)
+        st.pyplot(fig)
+        plt.close(fig)
+
+    with c4_text:
+        st.markdown("#### Interpretation")
+        st.write(
+            "Conversion rates vary dramatically across the calendar year: **November** peaks at **25.4%** "
+            "(driven by Black Friday and pre-holiday shopping), more than **15× higher** than **February (1.6%)**. "
+            "Autumn months (`Sep`, `Oct`, `Nov`) consistently outperform spring (`Mar`, `May`). This strong seasonal "
+            "pattern explains why `Month` ranks as the **#1 categorical predictor** in Tab 4."
         )
 
 
